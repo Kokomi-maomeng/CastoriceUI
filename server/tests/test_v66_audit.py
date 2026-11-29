@@ -1,4 +1,5 @@
 """Regressions for the v6.5 audit reproductions using isolated state and HTTP."""
+import base64
 import contextlib
 import http.client
 import io
@@ -12,6 +13,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zlib
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -19,6 +21,7 @@ from castoriceui.api import ApiServer
 from castoriceui.config import AppConfig
 from castoriceui.dashboard import DashboardService
 from castoriceui.dns_wire import verified_a_response
+from castoriceui.panel_brand import MAX_ICON_BYTES, PNG
 from castoriceui.security import _parse_subscription, _require_public_host, normalize_loopback_endpoint
 from castoriceui.storage import Storage
 from castoriceui.traffic_quota import traffic_quota_period
@@ -27,7 +30,8 @@ from castoriceui.traffic_quota import traffic_quota_period
 class HttpAuditRegressions(unittest.TestCase):
     def setUp(self):
         temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.config = AppConfig(listen_port=0, database_path=str(Path(temp) / "state.db"))
+        self.config = AppConfig(listen_port=0, database_path=str(Path(temp) / "state.db"),
+                                login_background_directory=str(Path(temp) / "backgrounds"))
         self.storage = Storage(self.config.database_path, 3650)
         self.storage.create_initial_user("qa-admin", "Synthetic-Password-123!")
         self.dashboard = DashboardService(self.config, self.storage)
@@ -48,7 +52,9 @@ class HttpAuditRegressions(unittest.TestCase):
                 body = json.dumps(body)
             connection.request(method, path, body, self.guard if headers is None else headers)
             response = connection.getresponse()
-            return response.status, json.loads(response.read()), response.getheader("Set-Cookie")
+            data = response.read()
+            result = data if response.getheader("Content-Type") == "image/png" else json.loads(data)
+            return response.status, result, response.getheader("Set-Cookie")
         finally:
             connection.close()
 
@@ -81,6 +87,63 @@ class HttpAuditRegressions(unittest.TestCase):
         self.assertNotIn("auditRetentionDays", saved)
         self.assertEqual(self.storage.audit_retention(), 3650)
         self.assertEqual(self.storage.audit_page()["total"], 2)
+
+    def test_panel_brand_public_snapshot_validation_and_clear(self):
+        bootstrap = "/api/v2/bootstrap"
+        settings = "/api/v2/settings/ui"
+        save = "/api/v2/settings/panel-icon"
+        options = "/api/v2/settings/panel-icon-options"
+        hidden = {"type": "none", "revision": ""}
+        self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelIcon"], hidden)
+        self.assertEqual(self.call(options, "GET", headers={})[0], 401)
+        self.assertEqual(self.call(save, "PUT", {"type": "none"}, headers={})[0], 401)
+        self.assertEqual(self.call(settings, "PUT", {"panelTitle": "  Panel 🪻  "})[0], 200)
+        self.assertEqual(self.call(settings, "PUT", {"panelTitle": "bad\ud800"})[0], 400)
+        self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelTitle"], "Panel 🪻")
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        def image(width, height, rgb, ancillary=b""):
+            header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+            rows = (b"\0" + bytes((*rgb, 255)) * width) * height
+            return PNG + chunk(b"IHDR", header) + ancillary + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+        def upload(data):
+            return self.call(save, "PUT", {"type": "upload", "data": base64.b64encode(data).decode()})[:2]
+
+        source = image(64, 64, (24, 4, 80))
+        status, uploaded = upload(image(64, 64, (24, 4, 80), chunk(b"tEXt", b"Comment\0Synthetic metadata")))
+        self.assertEqual((status, uploaded["type"]), (200, "upload"))
+        icon = "/api/v2/auth/panel-icon?v=" + uploaded["revision"]
+        self.assertEqual(self.call(icon, "GET", headers={})[:2], (200, source))
+        self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelIcon"], uploaded)
+        for data, message in [(b"bad", "invalid_panel_icon"), (source[:-1], "invalid_panel_icon"),
+                              (image(64, 32, (24, 4, 80)), "panel_icon_dimensions"),
+                              (b"x" * (MAX_ICON_BYTES + 1), "panel_icon_too_large"),
+                              (image(64, 64, (24, 4, 80), chunk(b"acTL", b"\0" * 8)), "invalid_panel_icon")]:
+            self.assertEqual(upload(data), (400, {"error": message}))
+        self.assertEqual(self.call(icon, "GET", headers={})[:2], (200, source))
+
+        directory = self.server.panel_icon_directory
+        directory.mkdir(parents=True)
+        candidate = directory / "brand.png"
+        other = image(128, 128, (16, 88, 72))
+        candidate.write_bytes(other)
+        (directory / "invalid.png").write_bytes(b"bad")
+        self.assertEqual(self.call(options, "GET")[1]["files"], ["brand.png"])
+        self.assertEqual(self.call(save, "PUT", {"type": "server", "file": "../brand.png"})[0], 400)
+        status, saved, _ = self.call(save, "PUT", {"type": "server", "file": "brand.png"})
+        self.assertEqual((status, saved["type"]), (200, "server"))
+        self.assertEqual(self.call(options, "GET")[1]["selectedFile"], "brand.png")
+        self.assertEqual(self.call(icon, "GET", headers={})[0], 404)
+        candidate.unlink()
+        active_icon = "/api/v2/auth/panel-icon?v=" + saved["revision"]
+        self.assertEqual(self.call(active_icon, "GET", headers={})[:2], (200, other))
+        self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelIcon"], saved)
+        self.assertEqual(self.call(save, "PUT", {"type": "none"})[:2], (200, hidden))
+        self.assertEqual(self.call(active_icon, "GET", headers={})[0], 404)
+        self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelTitle"], "Panel 🪻")
 
     def test_network_ack_does_not_change_three_other_categories_or_badges(self):
         with self.storage.connect() as db:

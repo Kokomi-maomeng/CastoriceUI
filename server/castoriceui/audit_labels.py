@@ -27,6 +27,7 @@ DETAILS_EN = {
     "总流量额度已更新": "The total traffic quota was updated",
     "导航可见性设置已更新": "Navigation visibility settings were updated",
     "界面偏好设置已更新": "Interface preferences were updated",
+    "面板图标已更新": "Panel icon was updated",
     "首次安全初始化已完成": "Secure first-run administrator creation completed",
     "用户名或密码错误": "The username or password was incorrect",
     "管理员会话已创建": "An administrator session was created",

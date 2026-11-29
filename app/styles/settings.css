@@ -19,6 +19,13 @@
 .settings-dialog .background-settings .field > span,
 .settings-dialog .background-settings .glass-toggle-row strong { font-size: var(--text-xs); line-height: 18px; font-weight: 600; }
 .settings-dialog .background-settings .field-hint { margin-top: 2px; line-height: 1.6; }
+.settings-dialog .general-setting-content .field > label { color: var(--on-surface-variant); font-size: var(--text-xs); font-weight: 600; }
+.settings-dialog .settings-inline-field { grid-template-columns: minmax(0, 1fr) auto; }
+.settings-dialog .settings-inline-field input { min-width: 0; }
+.panel-icon-directory, .settings-dialog .general-setting-item summary small { overflow-wrap: anywhere; }
+.panel-icon-settings input[type="file"] { min-width: 0; max-width: 100%; font: inherit; }
+.panel-icon-settings input::file-selector-button { border: 0; border-radius: 9px; padding: 5px 9px; margin-inline-end: 8px; color: var(--on-secondary-container); background: var(--secondary-container); cursor: pointer; }
+.panel-icon-settings .field > .md-button { justify-self: start; }
 .settings-dialog .settings-about__content { padding-top: 16px; border-top: 1px solid var(--outline-variant); }
 .settings-dialog .disclosure-content { padding-bottom: 16px; }
 .settings-dialog .background-settings { gap: 16px; padding: 0 2px 16px; }

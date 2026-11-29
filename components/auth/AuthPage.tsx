@@ -2,19 +2,23 @@ import { useState, type FormEvent } from "react";
 import type { BootstrapState, SessionState } from "../../lib/types";
 import { initializeAdministrator, login } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
+import { DEFAULT_PANEL_TITLE } from "../../lib/panel-brand";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { LanguageSelect } from "../ui/LanguageSelect";
+import { PanelMark } from "../ui/PanelMark";
 import { useLoginBackground } from "./useLoginBackground";
 import { LiquidGlass } from "./LiquidGlass";
 import { useGlassLight } from "./useGlassLight";
 
-export function AuthPage({ bootstrap, onAuthenticated, background: documentBackground, finishing = false, onSignInStart }: {
+export function AuthPage({ bootstrap, onAuthenticated, background: documentBackground, finishing = false, onSignInStart, panelIconSrc = "", onPanelIconError }: {
   bootstrap: BootstrapState;
   onAuthenticated: (session: SessionState) => void;
   background?: string;
   finishing?: boolean;
   onSignInStart?: () => void;
+  panelIconSrc?: string;
+  onPanelIconError?: () => void;
 }) {
   const { t } = useI18n();
   const [username, setUsername] = useState("");
@@ -82,7 +86,7 @@ export function AuthPage({ bootstrap, onAuthenticated, background: documentBackg
     {custom ? <div className="auth-background-placeholder" aria-hidden="true" /> : null}
     <section ref={card} className="auth-card" data-glass={glass} data-glass-tone={glassTone} aria-labelledby="auth-title">
       {glass !== "solid" ? <LiquidGlass background={background} fit={bootstrap.appearance.fit} preset={glass} onTone={setGlassTone} onReady={setOpticalBackground} /> : null}
-      <div className="auth-brand"><span className="brand-mark"><Icon name="ac_unit" size={28} filled /></span><div><strong>CastoriceUI</strong><span>{t("VPS 控制台", "VPS Console")}</span></div></div>
+      <div className="auth-brand"><PanelMark size={28} src={panelIconSrc} onError={onPanelIconError} /><div><strong>{bootstrap.panelTitle || DEFAULT_PANEL_TITLE}</strong><span>{t("VPS 控制台", "VPS Console")}</span></div></div>
       <div className="auth-heading"><span className="auth-heading__icon"><Icon name={initialize ? "rocket_launch" : "shield_person"} filled /></span><div><p>{initialize ? t("安全初始化", "Secure setup") : t("管理员登录", "Administrator sign in")}</p><h1 id="auth-title">{initialize ? t("创建第一个管理员", "Create the first administrator") : t("欢迎回来", "Welcome back")}</h1>{initialize ? <span>{t("验证服务器的一次性引导码后创建本地账号。", "Verify the server's one-time bootstrap token to create a local account.")}</span> : null}</div></div>
       {initialize && !bootstrap.bootstrapAvailable ? <div className="auth-warning" role="alert"><Icon name="warning" /><span>{t("服务器缺少一次性引导码。请先在服务器执行部署文档中的生成命令。", "The server is missing a bootstrap token. Run the generation command in the deployment guide first.")}</span></div> : null}
       <form onSubmit={(event) => void submit(event)} noValidate>

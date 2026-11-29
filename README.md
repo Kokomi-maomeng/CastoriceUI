@@ -1,6 +1,6 @@
 # CastoriceUI
 
-![Version](https://img.shields.io/badge/version-6.6.2-6750A4)
+![Version](https://img.shields.io/badge/version-6.6.3-6750A4)
 ![License](https://img.shields.io/badge/license-MIT-42664F)
 ![Debian](https://img.shields.io/badge/Debian-12%20%2F%2013-A81D33)
 
@@ -20,7 +20,7 @@ CastoriceUI 是面向 Linux VPS 的 Material Design 3 运维面板，可在同�
 | 流量分析 | 1 小时至 7 天的趋势、月度用量、总流量分布，以及带地址精确匹配的实时连接筛选 |
 | 账号和订阅 | 账号状态、已映射的累计用量和关联订阅。未匹配账号的 Hysteria2 累计量单独列出 |
 | 网络质量和记录 | IPv4/IPv6 探测、告警确认、审计搜索与保留天数设置 |
-| 界面和首次使用 | 中英文与跟随系统、浅色和深色、键盘操作、减少动态效果，以及可在刷新后续接的首次初始化 |
+| 界面和首次使用 | 中英文与跟随系统、浅色和深色、面板标题和图标、键盘操作、减少动态效果，以及可在刷新后续接的首次初始化 |
 
 流量分布分别标注网卡账期用量和协议核心累计值。有可计算的未归属差额时，图中会单独列出。历史图从安装后的真实采样开始。
 
@@ -56,7 +56,7 @@ Debian 源码环境先安装 `python3-venv`。Windows PowerShell 用 `python -m 
 
 ## 文档
 
-- [v6.6.2 发布说明](docs/RELEASE_NOTES_v6.6.2.md)
+- [v6.6.3 发布说明](docs/RELEASE_NOTES_v6.6.3.md)
 - [部署与回退](docs/DEPLOYMENT.md) · [API 与数据源](docs/INTEGRATION.md) · [监控指标](docs/MONITORING.md)
 - [登录背景与液态玻璃](docs/V5.3_BACKGROUND.md) · [浏览器支持](docs/BROWSER_SUPPORT.md)
 - [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [MIT 许可证](LICENSE)

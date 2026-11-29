@@ -270,9 +270,14 @@ export interface UiSettings {
   showSetup: boolean;
   visiblePanels: PageId[];
   panelTitle: string;
+  panelIcon?: PanelIcon;
   idleTimeoutMinutes: 2 | 5 | 10 | 15 | 20 | 30;
   auditRetentionDays: number;
 }
+
+export type PanelIcon = { type: "none" | "server" | "upload"; revision: string };
+
+export type PanelIconInput = { type: "none" } | { type: "server"; file: string } | { type: "upload"; data: string };
 
 export interface LoginAppearance {
   type: "default" | "url" | "server";
@@ -290,6 +295,8 @@ export interface BootstrapState {
   setupRequired: boolean;
   bootstrapAvailable: boolean;
   appearance: LoginAppearance;
+  panelTitle?: string;
+  panelIcon?: PanelIcon;
 }
 
 export interface SessionState {

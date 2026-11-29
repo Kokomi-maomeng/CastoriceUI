@@ -73,7 +73,7 @@ def traffic_quota_period(
             raise ValueError
     except (TypeError, ValueError):
         reset_hour, reset_minute = 0, 0
-        reset_time_text = "00:00"
+    reset_time_text = f"{reset_hour:02d}:{reset_minute:02d}"
     reset_time = datetime_time(reset_hour, reset_minute)
     auto_reset = bool(quota.get("autoReset", False))
 

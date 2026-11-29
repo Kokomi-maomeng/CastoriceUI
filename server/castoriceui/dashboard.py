@@ -38,6 +38,7 @@ from .config import AppConfig, DEFAULT_INTEGRATIONS, PUBLIC_INTEGRATION_VALUES, 
 from .validation import integer, number, boolean
 from .security import PublicFetchBusy, normalize_loopback_endpoint, normalize_subscription_url, probe_subscription_url, validate_interface_name, validate_probe_target
 from .audit_labels import audit_action_en, audit_detail_en, audit_detail_zh
+from .panel_brand import panel_title, public_icon
 from .storage import Storage
 from .traffic_quota import baseline_for_cycle, normalize_quota_state, traffic_quota_period, utc_cycle_id, validate_timezone
 
@@ -1841,8 +1842,9 @@ class DashboardService:
             "uiSettings": {
                 "showSetup": True,
                 "visiblePanels": list(VISIBLE_PANEL_ORDER),
-                "panelTitle": "CastoriceUI",
                 "idleTimeoutMinutes": 15,
                 **saved_ui_settings,
+                "panelTitle": panel_title(saved_ui_settings),
+                "panelIcon": public_icon(saved_ui_settings.get("panelIcon")),
             },
         }

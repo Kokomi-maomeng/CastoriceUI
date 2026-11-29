@@ -61,7 +61,7 @@ def valid_reports(name, reports):
     if name == "browser-v521.py":
         return one("chartCases", lambda r: len(r["chartCases"]) == 20 and r.get("pageErrors") == 0 and all(c.get("ranges") == 5 for c in r["chartCases"]))
     if name == "browser-first-run.py":
-        return one("realBackendFirstRun", lambda r: all(r.get(key) for key in ("realBackendFirstRun", "resumedAfterReload", "optionalWizard", "localeSwitch", "liveDashboard")) and r.get("pageErrors") == [])
+        return one("realBackendFirstRun", lambda r: all(r.get(key) for key in ("realBackendFirstRun", "resumedAfterReload", "optionalWizard", "localeSwitch", "liveDashboard", "branding")) and r.get("pageErrors") == [])
     return bool(reports)
 
 

@@ -42,7 +42,8 @@
   color: var(--auth-ink);
 }
 .auth-card :is(.auth-brand > div, .auth-heading > div, .field > span, .field-hint) { text-shadow: var(--auth-text-shadow, none); }
-.auth-card .auth-brand > .brand-mark, .auth-card .md-button--filled { background: var(--primary-container); color: var(--on-primary-container); }
+.auth-card .auth-brand > .brand-mark:not(.brand-mark--custom), .auth-card .md-button--filled { background: var(--primary-container); color: var(--on-primary-container); }
+.auth-brand > div { min-width: 0; overflow-wrap: anywhere; }
 .auth-card .auth-input {
   --focus-ring: var(--auth-ink);
   min-width: 0;

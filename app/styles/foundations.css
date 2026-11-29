@@ -202,9 +202,12 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .navigation-rail { position: fixed; inset: 0 auto 0 0; width: var(--nav-width); background: var(--surface-container-low); padding: 18px 14px; display: flex; flex-direction: column; z-index: 30; border-right: 1px solid var(--outline-variant); border-right-color: color-mix(in srgb, var(--outline-variant) 55%, transparent); transition: transform .28s cubic-bezier(.2,0,0,1), box-shadow .28s cubic-bezier(.2,0,0,1); }
 .brand { height: 56px; padding: 0 12px; display: flex; align-items: center; gap: 12px; }
 .brand-mark { width: 42px; height: 42px; border-radius: 14px; display: inline-flex; align-items: center; justify-content: center; background: var(--primary); color: var(--on-primary); box-shadow: 0 3px 10px rgb(var(--shadow-color) / .13); transition: transform .3s cubic-bezier(.2,0,0,1), border-radius .3s cubic-bezier(.2,0,0,1), background-color .3s cubic-bezier(.2,0,0,1); }
+.brand-mark { flex: 0 0 auto; }
+.brand-mark.brand-mark--custom { background: transparent; box-shadow: none; }
+.brand-mark--custom > img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .brand:hover .brand-mark, .mobile-brand:hover .brand-mark { transform: rotate(-6deg) scale(1.04); border-radius: 50%; }
-.brand > div { display: flex; flex-direction: column; }
-.brand strong { font-size: 1.0625rem; letter-spacing: -.2px; }
+.brand > div { display: flex; flex-direction: column; min-width: 0; }
+.brand strong { font-size: 1.0625rem; letter-spacing: -.2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .brand > div > span { color: var(--on-surface-variant); font-size: var(--text-xs); letter-spacing: .5px; }
 /* Reserve the full focus outline inside the scrollport on all four sides. */
 .navigation-rail nav { display: flex; flex-direction: column; gap: 3px; margin: 18px -6px -6px; padding: 6px; scroll-padding: 6px; overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }

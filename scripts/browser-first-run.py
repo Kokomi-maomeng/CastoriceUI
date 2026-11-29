@@ -1,11 +1,14 @@
 """Fresh operator journey over HTTPS with a real Linux backend and SQLite."""
 from __future__ import annotations
 import json
+import re
 import subprocess
+import struct
 import sys
 import tempfile
 import time
 import urllib.request
+import zlib
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
@@ -13,6 +16,52 @@ from qa_browser import settled
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://127.0.0.1:5173"
+
+
+def make_panel_icon(width, height, rgb):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    rows = (b"\0" + bytes((*rgb, 255)) * width) * height
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+def exercise_branding(page):
+    title = "QA Panel Branding"
+    page.get_by_role("button", name="Open navigation", exact=True).click()
+    page.get_by_role("button", name="Settings", exact=True).click()
+    settings = page.get_by_role("dialog", name="Settings")
+    settings.locator("summary").filter(has_text="Panel title").click()
+    field = settings.get_by_role("textbox", name="Panel title")
+    field.fill(title)
+    field.press("Enter")
+    expect(page).to_have_title(title)
+
+    settings.locator("summary").filter(has_text="Panel icon").click()
+    settings.get_by_role("button", name="Panel icon source").click()
+    page.get_by_role("option", name="Custom upload", exact=True).click()
+    settings.locator('input[type="file"]').set_input_files({
+        "name": "branding.png", "mimeType": "image/png", "buffer": make_panel_icon(64, 64, (103, 80, 164)),
+    })
+    settings.get_by_role("button", name="Save panel icon").click()
+    favicon = page.locator('head link[rel="icon"]')
+    expect(favicon).not_to_have_attribute("href", re.compile("^data:"))
+    href = favicon.get_attribute("href")
+    assert href and href.startswith("/api/v2/auth/panel-icon?v=")
+    settings.get_by_role("button", name="Close", exact=True).click()
+    page.keyboard.press("Escape")
+    assert page.locator(".mobile-brand img").evaluate("image => image.decode().then(() => image.naturalWidth)") == 64
+
+    page.get_by_role("button", name=re.compile(r"^Account menu")).click()
+    page.get_by_role("menuitem", name="Sign out", exact=True).click()
+    expect(page.locator(".auth-brand strong")).to_have_text(title)
+    expect(favicon).to_have_attribute("href", href)
+    page.reload(wait_until="domcontentloaded")
+    expect(page).to_have_title(title)
+    expect(page.locator(".auth-brand strong")).to_have_text(title)
+    expect(favicon).to_have_attribute("href", href)
+    assert page.locator(".auth-brand img").evaluate("image => image.decode().then(() => image.naturalWidth)") == 64
 
 
 def exercise(browser, generate_token, base=BASE):
@@ -95,6 +144,7 @@ def exercise(browser, generate_token, base=BASE):
     page.get_by_role("navigation", name="Primary navigation").get_by_role("button", name="Audit center", exact=True).press("Enter")
     expect(page.get_by_text("Saved first-run settings", exact=True)).to_be_visible()
     expect(page.get_by_text("Completed initialization", exact=True)).to_be_visible()
+    exercise_branding(page)
     settled(page)
     context.close()
 
@@ -105,7 +155,7 @@ def exercise(browser, generate_token, base=BASE):
     expect(page.locator("html")).to_have_attribute("lang", "en")
     fallback.close()
     assert not errors, errors
-    return {"realBackendFirstRun": True, "resumedAfterReload": True, "optionalWizard": True, "localeSwitch": True, "liveDashboard": True, "pageErrors": errors}
+    return {"realBackendFirstRun": True, "resumedAfterReload": True, "optionalWizard": True, "localeSwitch": True, "liveDashboard": True, "branding": True, "pageErrors": errors}
 
 
 def main() -> None:

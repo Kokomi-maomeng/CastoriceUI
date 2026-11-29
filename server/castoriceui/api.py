@@ -23,6 +23,7 @@ from .dashboard import DashboardService, VISIBLE_PANEL_ORDER, ordered_visible_pa
 from .security import PublicFetchBusy, _image_mime, list_background_images, normalize_https_image_url, safe_background_image
 from .background import BackgroundCache, BackgroundUnavailable, CACHE_SECONDS, DEFAULT_PROFILE, PROFILES, background_setting
 from .bounded_json import JsonLimitError, loads as load_json
+from .panel_brand import InvalidPanelIcon, panel_title, prepare_icon, public_icon, server_icon_files, upload_icon_data, valid_panel_title
 from .storage import Storage, valid_retention_days
 from .validation import integer, boolean, text
 
@@ -41,6 +42,8 @@ def token_matches(supplied: str, expected: str) -> bool:
 
 
 def validation_error_payload(error: ValueError) -> dict[str, str]:
+    if isinstance(error, InvalidPanelIcon):
+        return {"error": str(error)}
     if isinstance(error, PublicFetchBusy):
         return {"error": "subscription_check_incomplete", "message": "Some subscriptions were not checked because of local capacity or the 50-entry limit. Retry or reduce the protected list."}
     message = str(error)
@@ -319,11 +322,28 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.OK, {"status": "ok", "version": __version__, "setupRequired": not self.app.storage.has_users(), "scope": "panel-liveness"})
             return
         if path == "/api/v2/bootstrap":
+            settings = self.app.storage.get_setting("ui_settings", {})
             self.send_json(HTTPStatus.OK, {
                 "setupRequired": not self.app.storage.has_users(),
                 "bootstrapAvailable": self.app.bootstrap_available(),
                 "appearance": self.login_appearance(),
+                "panelTitle": panel_title(settings),
+                "panelIcon": public_icon(settings.get("panelIcon") if isinstance(settings, dict) else None),
             })
+            return
+        if path == "/api/v2/auth/panel-icon":
+            saved = self.app.storage.get_setting("panel_icon", {})
+            revision = parse_qs(parsed_request.query).get("v")
+            if isinstance(saved, dict) and revision and revision == [saved.get("revision")]:
+                try:
+                    data = upload_icon_data(saved.get("data"))
+                except InvalidPanelIcon:
+                    data = b""
+                if data and hashlib.sha256(data).hexdigest() == revision[0]:
+                    self.write_response(HTTPStatus.OK, data, {"Content-Type": "image/png", "Cache-Control": "no-store",
+                        "Content-Security-Policy": "default-src 'none'; sandbox", "Cross-Origin-Resource-Policy": "same-origin"})
+                    return
+            self.send_json(HTTPStatus.NOT_FOUND, {"error": "panel_icon_not_found"})
             return
         if path == "/api/v2/auth/background":
             setting = background_setting(self.app.storage.get_setting("login_background", {}))
@@ -424,6 +444,11 @@ class ApiHandler(BaseHTTPRequestHandler):
         elif path == "/api/v2/settings/background-options":
             configured = background_setting(self.app.storage.get_setting("login_background", {}))
             self.send_json(HTTPStatus.OK, {"files": list_background_images(self.app.config.login_background_directory), "directory": self.app.config.login_background_directory, "selected": self.login_appearance(), "configured": configured if isinstance(configured, dict) else {"type": "default", "value": ""}})
+        elif path == "/api/v2/settings/panel-icon-options":
+            active = self.app.storage.get_setting("panel_icon", {})
+            directory = self.app.panel_icon_directory
+            self.send_json(HTTPStatus.OK, {"files": server_icon_files(directory), "directory": str(directory),
+                "selectedFile": active.get("file", "") if isinstance(active, dict) else ""})
         else:
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
@@ -479,7 +504,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                     saved = settings["ui_settings"]
                     if not isinstance(saved, dict):
                         saved = {}
-                    current = {"showSetup": True, "visiblePanels": list(VISIBLE_PANEL_ORDER), "panelTitle": "CastoriceUI", "idleTimeoutMinutes": 15, **saved}
+                    current = {"showSetup": True, "visiblePanels": list(VISIBLE_PANEL_ORDER), "idleTimeoutMinutes": 15, **saved}
+                    current["panelTitle"] = panel_title(saved)
                     retention = saved.get("auditRetentionDays", self.app.storage.audit_retention_days)
                     current["auditRetentionDays"] = retention if valid_retention_days(retention) else self.app.storage.audit_retention_days
                     current["visiblePanels"] = ordered_visible_panels(current.get("visiblePanels"))
@@ -493,10 +519,10 @@ class ApiHandler(BaseHTTPRequestHandler):
                             raise ValueError("visiblePanels contains an unknown panel")
                         current["visiblePanels"] = ordered_visible_panels(list(dict.fromkeys(str(item) for item in panels)))
                     if "panelTitle" in payload:
-                        panel_title = text(payload["panelTitle"], "panelTitle").strip()
-                        if not panel_title or len(panel_title) > 40 or any(ord(character) < 32 for character in panel_title):
+                        title = text(payload["panelTitle"], "panelTitle").strip()
+                        if not valid_panel_title(title):
                             raise ValueError("panelTitle must contain 1 to 40 printable characters")
-                        current["panelTitle"] = panel_title
+                        current["panelTitle"] = title
                     if "idleTimeoutMinutes" in payload:
                         idle_timeout = integer(payload["idleTimeoutMinutes"], "idleTimeoutMinutes")
                         if idle_timeout not in {2, 5, 10, 15, 20, 30}:
@@ -514,7 +540,19 @@ class ApiHandler(BaseHTTPRequestHandler):
                 result = self.app.storage.edit_settings({"ui_settings": {}}, edit,
                     audit=("更新面板设置", "配置", "界面偏好设置已更新", self.source_ip(), str(session["username"])))["ui_settings"]
                 result.setdefault("auditRetentionDays", self.app.storage.audit_retention_days)
+                result["panelIcon"] = public_icon(result.get("panelIcon"))
                 self.send_json(HTTPStatus.OK, result)
+                return
+            if path == "/api/v2/settings/panel-icon":
+                selection, image = prepare_icon(payload, self.app.panel_icon_directory)
+
+                def edit_icon(settings: dict[str, Any]) -> dict[str, Any]:
+                    saved = settings["ui_settings"]
+                    return {"ui_settings": {**(saved if isinstance(saved, dict) else {}), "panelIcon": selection}, "panel_icon": image}
+
+                self.app.storage.edit_settings({"ui_settings": {}}, edit_icon,
+                    audit=("更新面板设置", "配置", "面板图标已更新", self.source_ip(), str(session["username"])))
+                self.send_json(HTTPStatus.OK, selection)
                 return
             if path == "/api/v2/settings/login-background":
                 background_type = text(payload.get("type", "default"), "type")
@@ -682,6 +720,7 @@ class ApiServer(ThreadingHTTPServer):
         self.dashboard = dashboard
         self.authentication_lock = threading.Lock()
         self.authentication_slots = threading.BoundedSemaphore(2)
+        self.panel_icon_directory = Path(config.login_background_directory) / "panel-icons"
         self.backgrounds = BackgroundCache(Path(config.database_path).parent / "background-cache")
         old_background = storage.get_setting("login_background", {})
         migrated_background = background_setting(old_background)

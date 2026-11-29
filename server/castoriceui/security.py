@@ -550,7 +550,7 @@ def _validated_background_candidate(root_path: Path, candidate: Path, max_bytes:
     return resolved_candidate, mime
 
 
-def safe_background_image(root: str | Path, filename: str, max_bytes: int = 5 * 1024 * 1024) -> tuple[Path, str]:
+def safe_background_image(root: str | Path, filename: str, max_bytes: int = 5 * 1024 * 1024, *, allow_symlinks: bool = True) -> tuple[Path, str]:
     if not filename or filename != Path(filename).name or len(filename) > 180:
         raise ValueError("Background image filename is invalid")
     root_path = Path(root).resolve()
@@ -559,7 +559,7 @@ def safe_background_image(root: str | Path, filename: str, max_bytes: int = 5 * 
     # Compare the request value with names enumerated by the server. Never join
     # caller-controlled text into a filesystem path.
     candidate = next((entry for entry in root_path.iterdir() if entry.name == filename), None)
-    if candidate is None:
+    if candidate is None or not allow_symlinks and candidate.is_symlink():
         raise ValueError("Background image is unavailable or exceeds 5 MiB")
     return _validated_background_candidate(root_path, candidate, max_bytes)
 

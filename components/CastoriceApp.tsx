@@ -29,6 +29,7 @@ import { pendingCriticalAlerts } from "../lib/login-background";
 import { alertBadge } from "../lib/alert-badge";
 import { useI18n } from "../lib/i18n";
 import { navigation, PANEL_IDS, type PageRoute } from "../lib/navigation";
+import { BLANK_FAVICON, DEFAULT_PANEL_TITLE, NO_PANEL_ICON, panelIconUrl } from "../lib/panel-brand";
 import { readBooleanPreference, readPreference, writePreference } from "../lib/preferences";
 import { THEME_COLORS, THEME_MODES, type ThemeColor, type ThemeMode } from "../lib/theme";
 import type {
@@ -50,6 +51,7 @@ import { SetupWizard } from "./setup/SetupWizard";
 import { TrafficQuotaDialog } from "./traffic/TrafficQuotaDialog";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
+import { PanelMark } from "./ui/PanelMark";
 import { Toast } from "./ui/Toast";
 import { DataBoundary } from "./ui/DataBoundary";
 
@@ -114,6 +116,26 @@ export function CastoriceApp() {
   const applyLoginAppearance = useCallback((appearance: BootstrapState["appearance"]) => {
     setBootstrap((current) => current ? { ...current, appearance } : current);
   }, []);
+  const applyPanelBrand = useCallback(({ panelTitle, panelIcon }: Pick<BootstrapState, "panelTitle" | "panelIcon">) => {
+    setBootstrap((current) => current ? {
+      ...current,
+      panelTitle: panelTitle ?? current.panelTitle,
+      panelIcon: panelIcon ?? current.panelIcon,
+    } : current);
+  }, []);
+  const title = bootstrap?.panelTitle || DEFAULT_PANEL_TITLE;
+  const icon = bootstrap?.panelIcon ?? NO_PANEL_ICON;
+  const iconUrl = panelIconUrl(icon);
+  const [failedIcon, setFailedIcon] = useState("");
+  const iconSrc = failedIcon === iconUrl ? "" : iconUrl;
+  const onIconError = () => setFailedIcon(iconUrl);
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  useEffect(() => {
+    const favicon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (favicon) favicon.href = iconSrc || BLANK_FAVICON;
+  }, [iconSrc]);
   const [pageEnteredAt] = useState(() => performance.timeOrigin || Date.now());
   // The document owns the decoded image, including while authenticated.
   // AuthPage remounts on logout; its lifecycle must not renew the image.
@@ -156,7 +178,7 @@ export function CastoriceApp() {
     Record<string, Record<string, string>>
   >({});
   const hasLiveData = useRef(false);
-  const dashboardLoading = useRef(false);
+  const dashboardRequest = useRef<AbortController | null>(null);
   const toastSequence = useRef(0);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -277,6 +299,8 @@ export function CastoriceApp() {
       }
     }
     setSigningOut(false);
+    dashboardRequest.current?.abort();
+    dashboardRequest.current = null;
     setSession(null);
     setSigningIn(false);
     alertAcknowledgementGeneration.current += 1;
@@ -284,20 +308,28 @@ export function CastoriceApp() {
     setConnections([]);
     setNetworkEditorOpen(false);
     setSettingsOpen(false);
+    setSelectedSetup(null);
+    setSetupDrafts({});
+    setQuotaOpen(false);
+    setDateOpen(false);
     setDrawerOpen(false);
     hasLiveData.current = false;
     setUserMenuOpen(false);
     setRoute("overview");
     window.history.replaceState(null, "", "#/overview");
   }, [t]);
-  const loadDashboard = useCallback(async () => {
-    if (!session || dashboardLoading.current) return;
-    dashboardLoading.current = true;
+  const loadDashboard = useCallback(async (refresh = false) => {
+    if (!session || (!refresh && dashboardRequest.current)) return;
+    dashboardRequest.current?.abort();
+    const request = new AbortController();
+    dashboardRequest.current = request;
     const networkGeneration = networkConfigurationGeneration.current;
     const alertGeneration = alertAcknowledgementGeneration.current;
     try {
-      const payload = await fetchDashboard();
+      const payload = await fetchDashboard(request.signal);
+      if (request.signal.aborted) return;
       setDashboardRequestFailed(false);
+      applyPanelBrand(payload.uiSettings);
       const currentAlerts = !alertWriteInFlight.current && alertGeneration === alertAcknowledgementGeneration.current;
       setDashboard((current) => ({ ...payload,
         networkTargets: networkGeneration === networkConfigurationGeneration.current ? payload.networkTargets : current.networkTargets,
@@ -307,7 +339,9 @@ export function CastoriceApp() {
       }));
       setConnections(payload.connections);
       hasLiveData.current = true;
+      return payload;
     } catch (error) {
+      if (request.signal.aborted) return;
       if (error instanceof ApiError && error.status === 401) {
         await signOut();
         return;
@@ -318,9 +352,9 @@ export function CastoriceApp() {
       else
         setDashboard((current) => ({ ...current, mode: "error" }));
     } finally {
-      dashboardLoading.current = false;
+      if (dashboardRequest.current === request) dashboardRequest.current = null;
     }
-  }, [session, signOut]);
+  }, [applyPanelBrand, session, signOut]);
   useEffect(() => {
     if (!session) return;
     const initial = window.setTimeout(() => void loadDashboard(), 0);
@@ -328,6 +362,8 @@ export function CastoriceApp() {
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(timer);
+      dashboardRequest.current?.abort();
+      dashboardRequest.current = null;
     };
   }, [loadDashboard, session]);
   useEffect(() => {
@@ -347,18 +383,26 @@ export function CastoriceApp() {
   const uiSettings = dashboard.uiSettings ?? {
     showSetup: true,
     visiblePanels: PANEL_IDS,
-    panelTitle: "CastoriceUI",
+    panelTitle: DEFAULT_PANEL_TITLE,
     idleTimeoutMinutes: 15,
     auditRetentionDays: 180,
   };
   useEffect(() => {
     if (!session) return;
     let timeout = 0;
-    let lastReported = 0;
+    let reportTimer = 0;
+    let lastReported = -Infinity;
+    const report = () => {
+      reportTimer = 0;
+      lastReported = Date.now();
+      void reportActivity().catch((error: unknown) => { if (error instanceof ApiError && error.status === 401) void signOut(); });
+    };
     const schedule = (event?: Event) => {
-      if (event?.isTrusted && Date.now() - lastReported >= 30_000) {
-        lastReported = Date.now();
-        void reportActivity().catch((error: unknown) => { if (error instanceof ApiError && error.status === 401) void signOut(); });
+      if (event && !event.isTrusted) return;
+      if (event && !reportTimer) {
+        const delay = 30_000 - (Date.now() - lastReported);
+        if (delay <= 0) report();
+        else reportTimer = window.setTimeout(report, delay);
       }
       window.clearTimeout(timeout);
       timeout = window.setTimeout(
@@ -382,6 +426,7 @@ export function CastoriceApp() {
     );
     return () => {
       window.clearTimeout(timeout);
+      window.clearTimeout(reportTimer);
       activityEvents.forEach((eventName) =>
         window.removeEventListener(eventName, schedule, eventName === "scroll"),
       );
@@ -465,13 +510,13 @@ export function CastoriceApp() {
     setQuotaOpen(true);
   }, []);
   const saveQuota = useCallback(async (settings: Pick<TrafficQuotaSettings, "bytes" | "autoReset" | "periodUnit" | "periodCount" | "resetAnchor" | "resetTime" | "timezone">) => {
-    await updateTrafficLimit(settings);
+    const saved = await updateTrafficLimit(settings);
     setDashboard((current) => ({
       ...current,
-      overview: { ...current.overview, trafficLimitBytes: settings.bytes },
-      accounts: current.accounts.map((account) => ({ ...account, quotaBytes: settings.bytes })),
+      overview: { ...current.overview, trafficLimitBytes: saved.bytes },
+      accounts: current.accounts.map((account) => ({ ...account, quotaBytes: saved.bytes })),
     }));
-    await loadDashboard();
+    await loadDashboard(true);
   }, [loadDashboard]);
   const confirmAlerts = async (change: AlertAcknowledgement) => {
     if (alertWriteInFlight.current) throw new Error("alert_write_in_progress");
@@ -521,24 +566,25 @@ export function CastoriceApp() {
       try {
         saved = await configureIntegration(id, true, values);
       } catch (error) {
-        void loadDashboard();
+        void loadDashboard(true);
         showToast(id === "subscriptions"
           ? t("订阅实际访问验证失败，配置未保存", "Live subscription probe failed; configuration was not saved")
           : t("后端实际验证失败，配置未保存", "Backend live validation failed; configuration was not saved"));
         throw error;
       }
-      if (id === "subscriptions") setSetupDrafts((current) => ({ ...current, subscriptions: {} }));
-      try {
-        const payload = await fetchDashboard();
-        setDashboard(payload);
-        setConnections(payload.connections);
-        hasLiveData.current = true;
+      setSetupDrafts((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
+      const payload = await loadDashboard(true);
+      if (payload) {
         const verified = payload.integrations.find((item) => item.id === id) ?? saved;
         showToast(verified.status === "ready"
           ? t("配置已保存并通过实际运行验证", "Configuration saved and live-verified")
           : t("配置已保存，但实际运行状态仍需检查", "Configuration saved, but the live status still needs attention"));
         return saved.subscriptionValidation ? { ...verified, subscriptionValidation: saved.subscriptionValidation } : verified;
-      } catch {
+      } else {
         setDashboard((current) => ({ ...current, integrations: current.integrations.map((item) => item.id === id ? saved : item) }));
         showToast(t("配置已保存，但暂时无法刷新运行状态", "Configuration saved. Live status could not be refreshed."));
         return saved;
@@ -576,6 +622,8 @@ export function CastoriceApp() {
       <AuthPage
         bootstrap={bootstrap}
         background={loginBackground}
+        panelIconSrc={iconSrc}
+        onPanelIconError={onIconError}
         finishing={finishingSignIn}
         onSignInStart={route === "overview" ? preloadOverviewPage : undefined}
         onAuthenticated={(next) => {
@@ -609,7 +657,7 @@ export function CastoriceApp() {
           onConfigure={configurePage}
           onSaveBasics={async (basics) => {
             const confirmed = await saveInitializationBasics(basics);
-            void loadDashboard();
+            void loadDashboard(true);
             return confirmed;
           }}
           onComplete={async () => {
@@ -758,11 +806,9 @@ export function CastoriceApp() {
     <div className={`app-shell ${desktopNavigationHidden ? "app-shell--navigation-hidden" : ""} ${signingOut ? "is-signing-out" : ""}`} aria-busy={signingOut} inert={signingOut}>
       <aside ref={navigationRef} id="primary-navigation" className={`navigation-rail ${drawerVisible ? "is-open" : ""}`} inert={navigationHidden}>
         <div className="brand">
-          <span className="brand-mark">
-            <Icon name="ac_unit" size={25} filled />
-          </span>
+          <PanelMark size={25} src={iconSrc} onError={onIconError} />
           <div>
-            <strong>{uiSettings.panelTitle || "CastoriceUI"}</strong>
+            <strong title={title}>{title}</strong>
             <span>{t("VPS 控制台", "VPS Console")}</span>
           </div>
         </div>
@@ -823,9 +869,7 @@ export function CastoriceApp() {
               onClick={() => setDrawerOpen(true)}
             />
             <div className="mobile-brand">
-              <span className="brand-mark">
-                <Icon name="ac_unit" size={21} filled />
-              </span>
+              <PanelMark size={21} src={iconSrc} onError={onIconError} />
               <strong>{pageTitle}</strong>
             </div>
           </div>
@@ -856,6 +900,7 @@ export function CastoriceApp() {
               <button
                 className="user-menu"
                 onClick={() => setUserMenuOpen((open) => !open)}
+                aria-label={t(`账号菜单，${session.username}`, `Account menu, ${session.username}`)}
                 aria-haspopup="menu"
                 aria-expanded={userMenuOpen}
               >
@@ -919,10 +964,20 @@ export function CastoriceApp() {
           onMode={setThemeMode}
           onColor={setThemeColor}
           uiSettings={uiSettings}
+          panelIcon={icon}
+          onPanelIcon={(panelIcon) => {
+            setFailedIcon("");
+            applyPanelBrand({ panelIcon });
+            void loadDashboard(true);
+          }}
           onUiSettings={async (next) => {
             try {
               const saved = await updateUiSettings(next);
-              setDashboard((current) => ({ ...current, uiSettings: saved }));
+              // Preserve concurrently changed branding. A fresh read applies any
+              // other changes made while the partial update was in transit.
+              applyPanelBrand({ panelTitle: saved.panelTitle });
+              setDashboard((current) => ({ ...current, uiSettings: { ...current.uiSettings, ...next, ...saved } }));
+              void loadDashboard(true);
               showToast(t("面板设置已保存", "Panel settings saved"));
             } catch (error) {
               showToast(t("面板设置保存失败，请检查后端连接", "Unable to save panel settings. Check the backend connection."));
@@ -962,17 +1017,20 @@ export function CastoriceApp() {
       <NetworkProbeDialog open={networkEditorOpen} onClose={() => setNetworkEditorOpen(false)} targets={dashboard.networkTargets} alertIntegration={integrationFor("alerts")} onToast={showToast}
         onSaved={async (targets) => {
           networkConfigurationGeneration.current += 1;
-          await loadDashboard();
           setDashboard((current) => ({ ...current, networkTargets: targets.map((target) => ({
             ...current.networkTargets.find((item) => item.id === target.id),
             latency: null, loss: null, jitter: null, history: [], probeHistory: [], timeHistory: [], layers: {}, observedAt: undefined, status: "unavailable", ...target,
           })) }));
           setSetupDrafts((current) => {
-            if (!current.alerts) return current;
-            const next = { ...current.alerts };
-            delete next.latencyMs; delete next.lossPercent;
-            return { ...current, alerts: next };
+            const next = { ...current };
+            delete next.network;
+            if (next.alerts) {
+              const { trafficPercent } = next.alerts;
+              next.alerts = trafficPercent === undefined ? {} : { trafficPercent };
+            }
+            return next;
           });
+          await loadDashboard(true);
         }} />
       <Toast key={`toast-${toast?.id ?? "closed"}`} message={toast?.message ?? null} onDismiss={dismissToast} />
     </div>

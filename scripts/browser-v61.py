@@ -190,7 +190,11 @@ def run(engine, browser, language):
     stable_headers = 0
     for width in (320, 390, 681, 760, 901, 1536):
         page.set_viewport_size({'width': width, 'height': 720})
-        page.get_by_role('button', name=protocol_label, exact=True).click()
+        settled(page)
+        trigger = page.get_by_role('button', name=protocol_label, exact=True)
+        trigger.click()
+        expect(trigger).to_have_attribute('aria-expanded', 'true')
+        expect(protocol_filter).to_be_visible()
         for protocol in ('Hysteria2', 'VMess'):
             protocol_filter.get_by_role('button', name=protocol, exact=True).click()
         expect(names).to_have_text(['Bravo', 'Alpha', 'Charlie'])
@@ -304,9 +308,14 @@ def run(engine, browser, language):
     return {'language': language, 'cases': cases, 'animations': animations, 'focusIndicators': focus_count, 'clientLinks': True, 'securitySettings': True, 'stableQrLoading': True, 'searchRing': True, 'pinnedUsage': True, 'accountColumns': True, 'stableEmptyHeaders': stable_headers, 'accountMotion': True, 'usageCard': True, 'resizeFrames': len(shell_frames)}
 
 
-with sync_playwright() as playwright:
-    for engine in tuple(sys.argv[1:]) or ('chromium', 'firefox', 'webkit'):
-        browser = getattr(playwright, engine).launch(headless=True)
-        results = [run(engine, browser, language) for language in ('en', 'zh')]
-        browser.close()
-        print(json.dumps({'accountAuditCenter': True, 'passed': True, 'engine': engine, 'languages': results}), flush=True)
+for engine in tuple(sys.argv[1:]) or ('chromium', 'firefox', 'webkit'):
+    results = []
+    for language in ('en', 'zh'):
+        # Isolate driver and browser connection pools between locales.
+        with sync_playwright() as playwright:
+            browser = getattr(playwright, engine).launch(headless=True)
+            try:
+                results.append(run(engine, browser, language))
+            finally:
+                browser.close()
+    print(json.dumps({'accountAuditCenter': True, 'passed': True, 'engine': engine, 'languages': results}), flush=True)

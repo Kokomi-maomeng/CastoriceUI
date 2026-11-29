@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, changePassword, fetchBackgroundOptions, updateLoginBackground } from "../../lib/api";
 import { formatDecimalBytes, formatTimeSpan } from "../../lib/format";
 import { BACKGROUND_TIMES, GLASS_PRESETS } from "../../lib/login-background";
 import { validBackgroundUrl } from "../../lib/background-url";
 import { isLanguagePreference, languageSelect, useI18n } from "../../lib/i18n";
 import { navigation, PANEL_IDS } from "../../lib/navigation";
+import { NO_PANEL_ICON } from "../../lib/panel-brand";
 import { PROJECT_AUTHOR, PROJECT_NAME, PROJECT_URL, PROJECT_VERSION } from "../../lib/project";
 import { THEME_MODES, type ThemeColor, type ThemeMode } from "../../lib/theme";
-import type { LoginAppearance, UiSettings } from "../../lib/types";
+import type { LoginAppearance, PanelIcon, UiSettings } from "../../lib/types";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Icon } from "../ui/Icon";
@@ -15,6 +16,7 @@ import { MaterialSelect } from "../ui/MaterialSelect";
 import { Collapse } from "../ui/Collapse";
 import { AnimatedDetails } from "../ui/AnimatedDetails";
 import { PresetSlider } from "../ui/PresetSlider";
+import { PanelIconSettings } from "./PanelIconSettings";
 export function SettingsDialog({
   open,
   onClose,
@@ -24,6 +26,8 @@ export function SettingsDialog({
   onColor,
   uiSettings,
   onUiSettings,
+  panelIcon = NO_PANEL_ICON,
+  onPanelIcon,
   nodeName,
   trafficLimitBytes,
   onEditQuota,
@@ -40,6 +44,8 @@ export function SettingsDialog({
   onColor: (color: ThemeColor) => void;
   uiSettings: UiSettings;
   onUiSettings: (settings: Partial<UiSettings>) => Promise<void>;
+  panelIcon?: PanelIcon;
+  onPanelIcon?: (icon: PanelIcon) => void;
   nodeName: string;
   trafficLimitBytes: number;
   onEditQuota: () => void;
@@ -50,16 +56,23 @@ export function SettingsDialog({
 }) {
   const { language, preference, setPreference, t } = useI18n();
   const { label: languageLabel, options: languageOptions } = languageSelect(language);
+  const nodeNameId = useId();
+  const titleId = useId();
   const [draftNodeName, setDraftNodeName] = useState(nodeName);
   const [draftPanelTitle, setDraftPanelTitle] = useState(uiSettings.panelTitle);
   const [saving, setSaving] = useState(false);
-  const [uiSaving, setUiSaving] = useState(false);
-  const [draftUiSettings, setDraftUiSettings] = useState(uiSettings);
+  const [pendingUiSettings, setPendingUiSettings] = useState<Partial<UiSettings> | null>(null);
+  const draftUiSettings = { ...uiSettings, ...pendingUiSettings };
+  const uiSaving = pendingUiSettings !== null;
+  const title = draftPanelTitle.trim();
+  const validTitle = Boolean(title) && Array.from(title).length <= 40 && !/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u.test(title);
   const [backgroundType, setBackgroundType] = useState<
     "default" | "url" | "server"
   >("default");
   const [backgroundValues, setBackgroundValues] = useState({ url: "", server: "" });
   const [backgroundReady, setBackgroundReady] = useState(false);
+  const [backgroundFailed, setBackgroundFailed] = useState(false);
+  const [backgroundAttempt, setBackgroundAttempt] = useState(0);
   const backgroundValue = backgroundType === "default" ? "" : backgroundValues[backgroundType];
   const setBackgroundValue = (value: string) => {
     if (backgroundType !== "default") setBackgroundValues((current) => ({ ...current, [backgroundType]: value }));
@@ -84,16 +97,15 @@ export function SettingsDialog({
     if (open && !wasOpen.current) {
       setDraftNodeName(nodeName);
       setDraftPanelTitle(uiSettings.panelTitle);
-      setDraftUiSettings(uiSettings);
     }
     wasOpen.current = open;
   }, [nodeName, open, uiSettings]);
   useEffect(() => {
     if (!open) return;
-    let active = true;
-    void fetchBackgroundOptions()
+    const request = new AbortController();
+    void fetchBackgroundOptions(request.signal)
       .then((result) => {
-        if (!active) return;
+        if (request.signal.aborted) return;
         setBackgroundFiles(result.files);
         setBackgroundDirectory(result.directory);
         setBackgroundType(result.configured.type);
@@ -102,23 +114,32 @@ export function SettingsDialog({
         setBackgroundSeconds(result.configured.cacheSeconds ?? 0);
         setGlass(result.configured.glass ?? "default");
         setGlassFlags({ url: result.configured.type === "url" && result.configured.glassEnabled === true, server: result.configured.type === "server" && result.configured.glassEnabled === true });
+        setBackgroundFailed(false);
         setBackgroundReady(true);
         onAppearance?.(result.selected);
       })
-      .catch(() => undefined);
-    return () => { active = false; setBackgroundReady(false); };
-  }, [open, onAppearance]);
+      .catch(() => { if (!request.signal.aborted) setBackgroundFailed(true); });
+    return () => { request.abort(); setBackgroundReady(false); };
+  }, [backgroundAttempt, open, onAppearance]);
   const saveUiSettings = async (next: Partial<UiSettings>) => {
     if (uiSaving) return;
-    const previous = draftUiSettings;
-    setDraftUiSettings((current) => ({ ...current, ...next }));
-    setUiSaving(true);
+    setPendingUiSettings(next);
     try {
       await onUiSettings(next);
     } catch {
-      setDraftUiSettings(previous);
+      // The parent reports the save error. Clearing the draft restores saved values.
     } finally {
-      setUiSaving(false);
+      setPendingUiSettings(null);
+    }
+  };
+  const saveNodeName = async () => {
+    setSaving(true);
+    try {
+      await onSaveNodeName(draftNodeName.trim());
+    } catch {
+      // The shared integration handler reports the save error.
+    } finally {
+      setSaving(false);
     }
   };
   const closeSettings = () => {
@@ -199,15 +220,29 @@ export function SettingsDialog({
         <AnimatedDetails className="settings-disclosure general-setting-item">
           <summary><span><Icon name="dns" /><span><strong>{t("节点显示名称", "Node display name")}</strong><small>{nodeName}</small></span></span><Icon name="expand_more" /></summary>
           <div className="disclosure-content general-setting-content">
-            <label className="field"><span>{t("节点显示名称", "Node display name")}</span><div className="settings-inline-field"><input value={draftNodeName} maxLength={80} onChange={(event) => setDraftNodeName(event.target.value)} /><Button compact disabled={saving || !draftNodeName.trim() || draftNodeName.trim() === nodeName} onClick={() => { setSaving(true); void onSaveNodeName(draftNodeName.trim()).finally(() => setSaving(false)); }}>{saving ? t("保存中…", "Saving…") : t("保存", "Save")}</Button></div></label>
+            <form className="field" onSubmit={(event) => {
+              event.preventDefault();
+              if (!saving && draftNodeName.trim() && draftNodeName.trim() !== nodeName) void saveNodeName();
+            }}>
+              <label htmlFor={nodeNameId}>{t("节点显示名称", "Node display name")}</label>
+              <div className="settings-inline-field"><input id={nodeNameId} value={draftNodeName} maxLength={80} onChange={(event) => setDraftNodeName(event.target.value)} /><Button type="submit" compact disabled={saving || !draftNodeName.trim() || draftNodeName.trim() === nodeName}>{saving ? t("保存中…", "Saving…") : t("保存", "Save")}</Button></div>
+            </form>
           </div>
         </AnimatedDetails>
         <AnimatedDetails className="settings-disclosure general-setting-item">
           <summary><span><Icon name="title" /><span><strong>{t("面板标题", "Panel title")}</strong><small>{uiSettings.panelTitle}</small></span></span><Icon name="expand_more" /></summary>
           <div className="disclosure-content general-setting-content">
-            <label className="field"><span>{t("面板标题", "Panel title")}</span><div className="settings-inline-field"><input value={draftPanelTitle} maxLength={40} onChange={(event) => setDraftPanelTitle(event.target.value)} /><Button compact disabled={saving || !draftPanelTitle.trim() || draftPanelTitle.trim() === uiSettings.panelTitle} onClick={() => { setSaving(true); void onUiSettings({ panelTitle: draftPanelTitle.trim() }).finally(() => setSaving(false)); }}>{saving ? t("保存中…", "Saving…") : t("保存", "Save")}</Button></div></label>
+            <form className="field" onSubmit={(event) => {
+              event.preventDefault();
+              if (validTitle && title !== uiSettings.panelTitle) void saveUiSettings({ panelTitle: title });
+            }}>
+              <label htmlFor={titleId}>{t("面板标题", "Panel title")}</label>
+              <div className="settings-inline-field"><input id={titleId} value={draftPanelTitle} aria-invalid={Boolean(title) && !validTitle} aria-describedby={`${titleId}-hint`} onChange={(event) => setDraftPanelTitle(event.target.value)} /><Button type="submit" compact disabled={uiSaving || !validTitle || title === uiSettings.panelTitle}>{pendingUiSettings?.panelTitle ? t("保存中…", "Saving…") : t("保存", "Save")}</Button></div>
+              <small id={`${titleId}-hint`} className="field-hint">{t("可输入 1–40 个字符，显示在浏览器标签页、面板和登录页。", "Use 1–40 characters. The title appears in the browser tab, panel and sign-in page.")}</small>
+            </form>
           </div>
         </AnimatedDetails>
+        <PanelIconSettings selected={panelIcon} onSaved={onPanelIcon} onToast={onToast} />
 
       </section>
       <section className="theme-section network-settings-group">
@@ -294,6 +329,10 @@ export function SettingsDialog({
           <Icon name="expand_more" />
         </summary>
         <div className="background-settings">
+          {backgroundFailed ? <div className="field">
+            <small className="field-hint" role="alert">{t("无法读取当前登录背景设置。", "Could not load the current sign-in background settings.")}</small>
+            <Button compact variant="text" icon="refresh" onClick={() => { setBackgroundFailed(false); setBackgroundAttempt((value) => value + 1); }}>{t("重新读取", "Reload")}</Button>
+          </div> : null}
           <div className="field">
             <span>{t("来源", "Source")}</span>
             <MaterialSelect
@@ -343,7 +382,7 @@ export function SettingsDialog({
           </Collapse>
           <Collapse expanded={backgroundType !== "default"}><div className="background-custom-controls"><div className="form-grid background-layout-controls">
             <div className="field"><span>{t("缩放方式", "Image fit")}</span><MaterialSelect ariaLabel={t("缩放方式", "Image fit")} value={backgroundFit} options={[{ value: "cover", label: t("填满并裁切", "Cover and crop") }, { value: "contain", label: t("完整显示", "Contain") }]} onChange={(value) => setBackgroundFit(value as typeof backgroundFit)} /></div>
-            <div className="field"><span>{t("缓存时间", "Cache duration")}</span><MaterialSelect ariaLabel={t("缓存时间", "Cache duration")} value={String(backgroundSeconds)} options={BACKGROUND_TIMES.map((seconds) => ({ value: String(seconds), label: seconds ? formatTimeSpan(seconds) : t("不缓存", "No cache") }))} disabled={backgroundType === "server"} onChange={(value) => setBackgroundSeconds(Number(value) as typeof backgroundSeconds)} /></div>
+            <div className="field"><span>{t("缓存时间", "Cache duration")}</span><MaterialSelect ariaLabel={t("缓存时间", "Cache duration")} value={backgroundType === "server" ? "0" : String(backgroundSeconds)} options={BACKGROUND_TIMES.map((seconds) => ({ value: String(seconds), label: seconds ? formatTimeSpan(seconds) : t("不缓存", "No cache") }))} disabled={backgroundType === "server"} onChange={(value) => setBackgroundSeconds(Number(value) as typeof backgroundSeconds)} /></div>
           </div>
           <div className="glass-settings">
             <div className="settings-row settings-row--switch glass-toggle-row"><span><Icon name="water_drop" /><span><strong>{t("液态玻璃", "Liquid Glass")}</strong></span></span><SettingsSwitch checked={glassEnabled} label={t("液态玻璃", "Liquid Glass")} onChange={() => setGlassEnabled(!glassEnabled)} /></div>
@@ -358,7 +397,7 @@ export function SettingsDialog({
             }
             onClick={() => {
               setSaving(true);
-              void updateLoginBackground({ type: backgroundType, value: backgroundValue, fit: backgroundFit, cacheSeconds: backgroundSeconds, glass, glassEnabled: backgroundType !== "default" && glassEnabled })
+              void updateLoginBackground({ type: backgroundType, value: backgroundValue, fit: backgroundFit, cacheSeconds: backgroundType === "url" ? backgroundSeconds : 0, glass, glassEnabled: backgroundType !== "default" && glassEnabled })
                 .then((appearance) => { onAppearance?.(appearance); onToast(t("登录背景已保存", "Sign-in background saved")); })
                 .catch(() => onToast(t("登录背景保存失败，请检查图片地址或服务器目录", "Unable to save the sign-in background. Check the image URL or server directory.")))
                 .finally(() => setSaving(false));

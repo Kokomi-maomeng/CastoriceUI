@@ -1,4 +1,4 @@
-import type { AlertPageResponse, AuditPageResponse, BootstrapState, ConnectionTargets, DashboardPayload, InitializationBasics, IntegrationStatus, LoginAppearance, LoginBackgroundSettings, NetworkHistoryResponse, NetworkTarget, SessionState, TrafficQuotaSettings, UiSettings } from "./types";
+import type { AlertPageResponse, AuditPageResponse, BootstrapState, ConnectionTargets, DashboardPayload, InitializationBasics, IntegrationStatus, LoginAppearance, LoginBackgroundSettings, NetworkHistoryResponse, NetworkTarget, PanelIcon, PanelIconInput, SessionState, TrafficQuotaSettings, UiSettings } from "./types";
 import { parseDashboard, validNetworkSamples, validNetworkTarget } from "./dashboard-validation";
 import { NETWORK_LIMITS } from "./network-editor";
 import type { NetworkTargetConfig } from "./types";
@@ -173,10 +173,18 @@ export function updateUiSettings(settings: Partial<UiSettings>) {
   return request<UiSettings>("/api/v2/settings/ui", { method: "PUT", body: JSON.stringify(settings) }, true);
 }
 
-export function fetchBackgroundOptions() {
-  return request<{ files: string[]; directory: string; selected: LoginAppearance; configured: LoginBackgroundSettings }>("/api/v2/settings/background-options");
+export function fetchBackgroundOptions(signal?: AbortSignal) {
+  return request<{ files: string[]; directory: string; selected: LoginAppearance; configured: LoginBackgroundSettings }>("/api/v2/settings/background-options", { signal });
 }
 
 export function updateLoginBackground(settings: LoginBackgroundSettings) {
   return request<LoginAppearance>("/api/v2/settings/login-background", { method: "PUT", body: JSON.stringify(settings) }, true);
+}
+
+export function fetchPanelIconOptions(signal?: AbortSignal) {
+  return request<{ files: string[]; directory: string; selectedFile: string }>("/api/v2/settings/panel-icon-options", { signal });
+}
+
+export function updatePanelIcon(settings: PanelIconInput) {
+  return request<PanelIcon>("/api/v2/settings/panel-icon", { method: "PUT", body: JSON.stringify(settings) }, true);
 }

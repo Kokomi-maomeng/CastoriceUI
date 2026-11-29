@@ -40,7 +40,8 @@ export function TrafficQuotaDialog({
 }) {
   const { t } = useI18n();
   const [saving, setSaving] = useState(false);
-  const [limit, setLimit] = useState(() => String(Math.max(1, Math.round(trafficLimitBytes / 1_000_000_000))));
+  const quotaGb = String(Math.max(1, (quota?.bytes ?? trafficLimitBytes) / 1_000_000_000));
+  const [limit, setLimit] = useState(quotaGb);
   const [autoReset, setAutoReset] = useState(quota?.autoReset ?? false);
   const [periodUnit, setPeriodUnit] = useState<QuotaUpdate["periodUnit"]>(quota?.periodUnit ?? "month");
   const [periodCount, setPeriodCount] = useState(() => String(quota?.periodCount ?? 1));
@@ -51,7 +52,7 @@ export function TrafficQuotaDialog({
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open && !wasOpen.current) {
-      setLimit(String(Math.max(1, Math.round(trafficLimitBytes / 1_000_000_000))));
+      setLimit(quotaGb);
       setAutoReset(quota?.autoReset ?? false);
       setPeriodUnit(quota?.periodUnit ?? "month");
       setPeriodCount(String(quota?.periodCount ?? 1));
@@ -61,19 +62,19 @@ export function TrafficQuotaDialog({
       setError("");
     }
     wasOpen.current = open;
-  }, [open, quota, trafficLimitBytes]);
+  }, [open, quota, quotaGb]);
 
   const close = () => {
     if (!saving) onClose();
   };
   const save = async () => {
-    const quotaGb = Number(limit);
-    const count = Number(periodCount);
-    if (!Number.isFinite(quotaGb) || quotaGb < 1 || quotaGb > 1_000_000) {
+    const gb = Number(limit);
+    const count = autoReset ? Number(periodCount) : quota?.periodCount ?? 1;
+    if (!Number.isFinite(gb) || gb < 1 || gb > 1_000_000) {
       setError(t("流量额度必须在 1 到 1,000,000 GB 之间", "Traffic quota must be between 1 and 1,000,000 GB"));
       return;
     }
-    if (!Number.isInteger(count) || count < 1 || count > 365 || !/^\d{4}-\d{2}-\d{2}$/.test(resetAnchor) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(resetTime)) {
+    if (autoReset && (!Number.isInteger(count) || count < 1 || count > 365 || !/^\d{4}-\d{2}-\d{2}$/.test(resetAnchor) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(resetTime))) {
       setError(t("请检查重置周期数量、日期和时间", "Check the reset interval, date, and time"));
       return;
     }
@@ -81,13 +82,13 @@ export function TrafficQuotaDialog({
     setSaving(true);
     try {
       await onSave({
-        bytes: Math.round(quotaGb * 1_000_000_000),
+        bytes: Math.round(gb * 1_000_000_000),
         autoReset,
-        periodUnit,
+        periodUnit: autoReset ? periodUnit : quota?.periodUnit ?? "month",
         periodCount: count,
-        resetAnchor,
-        resetTime,
-        timezone,
+        resetAnchor: autoReset ? resetAnchor : quota?.resetAnchor ?? new Date().toISOString().slice(0, 10),
+        resetTime: autoReset ? resetTime : quota?.resetTime ?? "00:00",
+        timezone: autoReset ? timezone : quota?.timezone ?? "UTC",
       });
       onClose();
       onToast(t("总流量额度已保存", "Traffic quota saved"));
@@ -113,7 +114,7 @@ export function TrafficQuotaDialog({
     >
       <label className="field">
         <span>{t("总流量（GB）", "Total traffic (GB)")}</span>
-        <div className="quota-input-stable"><input aria-label={t("总流量（GB）", "Total traffic (GB)")} type="number" min="1" max="1000000" step="1" inputMode="numeric" value={limit} onChange={(event) => setLimit(event.target.value)} autoComplete="off" /><span>GB</span></div>
+        <div className="quota-input-stable"><input aria-label={t("总流量（GB）", "Total traffic (GB)")} type="number" min="1" max="1000000" step="any" inputMode="decimal" value={limit} onChange={(event) => setLimit(event.target.value)} autoComplete="off" /><span>GB</span></div>
       </label>
       <div className="settings-row settings-row--switch quota-reset-switch">
         <span><Icon name="restart_alt" /><span><strong>{t("自动重置流量", "Automatic traffic reset")}</strong><small>{autoReset ? t("到达所选周期边界时从 0 开始新周期", "Start a new cycle at the selected boundary") : t("持续累计用量，不会自动归零", "Keep accumulating usage without automatic reset")}</small></span></span>
@@ -124,7 +125,7 @@ export function TrafficQuotaDialog({
         <div className="field"><span>{t("计费单位", "Billing unit")}</span><MaterialSelect ariaLabel={t("计费单位", "Billing unit")} value={periodUnit} options={[{ value: "day", label: t("日", "day(s)") }, { value: "week", label: t("周", "week(s)") }, { value: "month", label: t("月", "month(s)") }, { value: "year", label: t("年", "year(s)") }]} onChange={(value) => setPeriodUnit(value as typeof periodUnit)} /></div>
         <div className="field"><span>{t("重置基准日期", "Reset anchor date")}</span><MaterialDatePicker ariaLabel={t("重置基准日期", "Reset anchor date")} value={resetAnchor} onChange={setResetAnchor} /></div>
         <div className="field"><span>{t("重置时间", "Reset time")}</span><div className="quota-time-selects"><MaterialSelect ariaLabel={t("重置小时", "Reset hour")} value={resetTime.slice(0, 2)} options={RESET_HOURS.map((value) => ({ value, label: value }))} onChange={(value) => setResetTime(`${value}:${resetTime.slice(3, 5)}`)} /><span>:</span><MaterialSelect ariaLabel={t("重置分钟", "Reset minute")} value={resetTime.slice(3, 5)} options={RESET_MINUTES.map((value) => ({ value, label: value }))} onChange={(value) => setResetTime(`${resetTime.slice(0, 2)}:${value}`)} /></div></div>
-        <div className="field field--wide"><span>{t("时区设定", "Timezone")}</span><MaterialSelect ariaLabel={t("时区设定", "Timezone")} value={timezone} searchable options={TIMEZONE_NAMES.map((value) => ({ value, label: value, secondary: value === "UTC" ? t("协调世界时", "Coordinated Universal Time") : undefined }))} onChange={setTimezone} /></div>
+        <div className="field field--wide"><span>{t("时区设定", "Timezone")}</span><MaterialSelect ariaLabel={t("时区设定", "Timezone")} value={timezone} searchable options={[...new Set([...TIMEZONE_NAMES, quota?.timezone ?? "UTC"])].map((value) => ({ value, label: value, secondary: value === "UTC" ? t("协调世界时", "Coordinated Universal Time") : undefined }))} onChange={setTimezone} /></div>
         <p className="field-hint quota-schedule-summary">{t(`每 ${formatQuotaInterval(periodCount || "?", periodUnit, "zh")}重置，基准为 ${resetAnchor || "—"} ${resetTime}（${timezone || "UTC"}）`, `Reset every ${formatQuotaInterval(periodCount || "?", periodUnit, "en")}, anchored on ${resetAnchor || "—"} ${resetTime} in ${timezone || "UTC"}`)}</p>
       </div></Collapse>
       {error ? <div className="dialog-error" role="alert"><Icon name="error" size={19} /><span>{error}</span></div> : null}

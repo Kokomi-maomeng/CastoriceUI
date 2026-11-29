@@ -21,7 +21,7 @@ Public, intentionally credential-free endpoints:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/v2/health` | Backend health and release version |
-| GET | `/api/v2/bootstrap` | Whether the first administrator is required and the configured login background |
+| GET | `/api/v2/bootstrap` | First-admin state, sign-in background, panel title and icon revision |
 | GET | `/api/v2/auth/background` | Validated server-hosted login image, when configured |
 | POST | `/api/v2/auth/initialize` | Create the first administrator using the one-time Bootstrap Token |
 | POST | `/api/v2/auth/login` | Start an application session using guarded JSON |
@@ -46,7 +46,7 @@ Authenticated endpoints:
 | PUT | `/api/v2/settings/traffic-limit` | Update the single quota shared by Overview and Accounts |
 | PUT | `/api/v2/integrations/:id` | Validate and persist an integration override |
 | PUT | `/api/v2/settings/network-targets` | Replace validated name/address/order probe targets |
-| PUT | `/api/v2/settings/ui` | Persist Setup visibility and optional panel visibility |
+| PUT | `/api/v2/settings/ui` | Persist title, navigation visibility, idle timeout and audit retention |
 | GET | `/api/v2/settings/background-options` | List allowed server images and current background setting |
 | PUT | `/api/v2/settings/login-background` | Save default, server-image, or HTTPS-URL background |
 | PUT | `/api/v2/initialization/basics` | Confirm the node name and byte quota together during first-run setup |
@@ -176,6 +176,16 @@ One upstream chain runs at a time; at most 12 starts per rolling 60s, at least 1
 The browser decodes before replacing an image, retains the previous successful image in bounded Cache Storage, and makes at most two retries per entry. Background fetch uses `credentials: omit`; application authentication cookies remain part of the separate login/session mechanism. The server keeps at most eight files, 30 MB each, next to the configured database, plus one temporary download; bodies stream to clients in 64 KiB chunks. The browser keeps at most three image variants (90 MB) and one in-memory fallback. Disabled/unavailable Cache Storage falls back to current-tab memory and server files. These limits protect the background fetcher; they are not a claim of infrastructure-wide DDoS protection.
 
 Changing viewport class or background settings also keeps the currently decoded image visible until a replacement succeeds. This temporary fallback is never saved under the new class's cache key.
+
+## Panel title and icon
+
+Save `panelTitle` through `/api/v2/settings/ui`. The browser tab, panel navigation and sign-in page use the saved title. The title is visible before sign-in and accepts 1–40 characters.
+
+The panel icon uses a square, static PNG from 32 to 512 pixels per side and up to 45 KiB. Transparent icons at 128–256 pixels suit the tab, navigation and sign-in page. In Settings, select **No icon**, **Server image**, or **Custom upload**. The first choice leaves a blank browser tab icon and uses the built-in mark in the panel.
+
+Place server candidates directly in the `panel-icons` subdirectory of the configured `login_background_directory`. The default path is `/var/lib/castoriceui/login-backgrounds/panel-icons`. Make the directory and images readable by the panel service. The authenticated `/api/v2/settings/panel-icon-options` lists candidates.
+
+The authenticated `/api/v2/settings/panel-icon` accepts `{"type":"none"}`, `{"type":"server","file":"brand.png"}`, or `{"type":"upload","data":"<base64 PNG>"}` as JSON via PUT. A successful save stores a validated PNG snapshot in SQLite with image metadata stripped. A rejected save preserves the current icon. The public bootstrap gives the title, icon source type and content revision. Browsers fetch the active image through `/api/v2/auth/panel-icon` with `v` set to that revision. Apply a changed server file by selecting and saving it again.
 
 ## Protocol service health (v4.1)
 
