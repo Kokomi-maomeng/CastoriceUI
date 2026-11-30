@@ -1,5 +1,9 @@
 /* Stable quota, connection and live-network layouts. */
-.toast { z-index: 240; }
+.toast { z-index: 240; pointer-events: none; }
+.toast:not(.is-leaving) button { pointer-events: auto; }
+@media (max-width: 900px) {
+  .app-shell:has(.navigation-rail.is-open) .toast { bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+}
 .quota-reset-switch { margin-top: 18px; }
 .quota-schedule-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 14px; }
 .quota-schedule-grid .field { min-width: 0; }
@@ -7,7 +11,8 @@
 .quota-dialog .field input, .quota-dialog .md-select-trigger, .quota-dialog .md-date-trigger { height: 48px; min-height: 48px; }
 .quota-dialog .field > span { font-size: var(--text-sm); }
 .quota-schedule-summary { grid-column: 1 / -1; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-container); }
-.dialog-error { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; padding: 11px 12px; border-radius: 12px; background: var(--error-container); color: var(--on-error-container); }
+.dialog-error { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; padding: 11px 12px; border-radius: 12px; background: var(--error-container); color: var(--on-error-container); line-height: max(20px, 1.5em); }
+.dialog-error > .material-symbols-rounded { flex: none; line-height: inherit; }
 .background-layout-controls { margin-top: 2px; }
 .password-settings { display: grid; gap: 14px; padding-top: 12px; }
 .password-settings .field-hint { margin-top: 2px; }

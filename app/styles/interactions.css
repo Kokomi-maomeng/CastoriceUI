@@ -42,20 +42,132 @@ input[type="range"]::-moz-range-thumb { width: 14px; height: 14px; border: 4px s
 
 .table-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 18px; color: var(--on-surface-variant); text-align: center; }.table-empty strong { color: var(--on-surface); }.table-empty span { font-size: var(--text-xs); }
 
-.audit-controls { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 18px; border-top: 1px solid var(--outline-variant); }
-.audit-controls > div { display: flex; flex-direction: column; gap: 2px; }.audit-controls span { color: var(--on-surface-variant); font-size: var(--text-xs); }
-.md-pagination { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 16px 14px; flex-wrap: wrap; }
-.md-pagination > button { min-width: 34px; height: 34px; border: 0; border-radius: 17px; background: transparent; color: var(--on-surface); cursor: pointer; }
-.md-pagination > button:hover:not(:disabled) { background: var(--surface-container-high); }.md-pagination > button.is-current { background: var(--primary); color: var(--on-primary); font-weight: 700; }.md-pagination > button:disabled { opacity: .38; cursor: default; }
-.md-pagination > span { padding: 0 3px; color: var(--on-surface-variant); }
-.md-pagination form { display: flex; align-items: center; gap: 6px; margin-left: 8px; }.md-pagination form label { display: flex; align-items: center; gap: 5px; color: var(--on-surface-variant); font-size: var(--text-xs); }.md-pagination form input { width: 54px; height: 34px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface-container-lowest); color: var(--on-surface); padding: 0 8px; text-align: center; }
+.record-page { min-height: calc(100dvh - 152px); }
+.record-pager-anchor { height: 1px; margin-bottom: -22px; margin-top: auto; pointer-events: none; }
+.record-pager-footer {
+  --record-pager-compact-width: 218px;
+  --record-pager-padding: 4px;
+  --record-pager-frame-size: calc(2 * (var(--record-pager-padding) + 1px));
+  --record-pager-duration: 240ms;
+  position: sticky;
+  z-index: 5;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  min-height: calc(var(--record-pager-bar-height, 0px) + var(--record-pager-details-height, 0px) + var(--record-pager-frame-size));
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  overflow-anchor: none;
+  pointer-events: none;
+}
+.md-pagination {
+  width: var(--record-pager-compact-width);
+  max-width: 100%;
+  border: 1px solid var(--outline-variant);
+  border-radius: 18px;
+  padding: var(--record-pager-padding);
+  background: var(--surface-container-lowest);
+  color: var(--on-surface);
+  box-shadow: 0 4px 18px rgb(var(--shadow-color) / .17);
+  pointer-events: auto;
+  transition: width var(--record-pager-duration) var(--motion-standard), box-shadow var(--record-pager-duration) var(--motion-standard);
+}
+.md-pagination[data-docked="true"] {
+  width: max(var(--record-pager-compact-width), calc(var(--record-pager-details-width, 0px) + var(--record-pager-frame-size)));
+  box-shadow: 0 2px 8px rgb(var(--shadow-color) / .08);
+}
+.record-pager__bar {
+  width: min(100%, var(--record-pager-compact-width) - var(--record-pager-frame-size));
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.record-pager__status { --record-pager-switch-duration: 180ms; position: relative; flex: 1; min-width: 0; }
+.record-pager__count {
+  text-align: center;
+  display: grid;
+  gap: 1px;
+  transition: opacity var(--record-pager-switch-duration) var(--motion-standard), transform var(--record-pager-switch-duration) var(--motion-standard);
+}
+.record-pager__count strong { color: var(--on-surface); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.record-pager__count small { color: var(--on-surface-variant); font-size: var(--text-xs); }
+.record-pager__to-top {
+  --focus-ring: var(--on-primary-container);
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(4px) scale(.96);
+  pointer-events: none;
+  transition: opacity var(--record-pager-switch-duration) var(--motion-standard), transform var(--record-pager-switch-duration) var(--motion-standard), background-color 160ms var(--motion-standard);
+}
+.record-pager__status[data-returning="true"] .record-pager__count { opacity: 0; transform: translateY(-4px); }
+.record-pager__status[data-returning="true"] .record-pager__to-top { opacity: 1; transform: none; pointer-events: auto; }
+.record-pager__to-top:hover { background: color-mix(in srgb, var(--on-primary-container) 10%, var(--primary-container)); }
+.record-pager__bar > button, .record-pager__pages button {
+  min-width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--on-surface);
+  cursor: pointer;
+  transition: background-color 160ms var(--motion-standard), color 160ms var(--motion-standard), opacity 160ms var(--motion-standard);
+}
+.record-pager__bar > button { flex: 0 0 42px; display: grid; place-items: center; }
+.record-pager__bar > button:hover:not(:disabled), .record-pager__pages button:hover:not(:disabled, .is-current) { background: var(--surface-container-high); }
+.record-pager__pages button.is-current { background: var(--primary); color: var(--on-primary); --focus-ring: var(--on-primary); font-weight: 700; }
+.md-pagination button:disabled { opacity: .38; cursor: default; }
+.record-pager__details {
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  overflow: clip;
+  height: 0;
+  opacity: 0;
+  transition: height var(--record-pager-duration) var(--motion-standard), opacity var(--record-pager-duration) var(--motion-standard);
+}
+.md-pagination[data-docked="true"] .record-pager__details { height: var(--record-pager-details-height, 0px); opacity: 1; }
+/* Size the row from available page width so opening and closing only reveal it. */
+.record-pager__options {
+  flex: none;
+  width: max-content;
+  max-width: calc(var(--record-pager-available-width, 100vw) - var(--record-pager-frame-size));
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px;
+  border-top: 1px solid var(--outline-variant);
+}
+.record-pager__pages { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(38px, 1fr); margin-inline-start: auto; gap: 2px; font-variant-numeric: tabular-nums; }
+.record-pager__pages > span { display: grid; place-items: center; height: 38px; color: var(--on-surface-variant); }
+.md-pagination form { display: flex; justify-content: flex-end; align-items: center; gap: 6px; }
+.md-pagination form input { width: 48px; height: 34px; border: 1px solid var(--outline); border-radius: 12px; background: var(--surface-container-lowest); color: var(--on-surface); padding: 0 4px; text-align: center; }
+.md-pagination form input::placeholder { color: var(--on-surface-variant); opacity: 1; }
+.record-pager-footer[data-pager-narrow] .record-pager__options:has(.record-pager__pages > :nth-child(5)) { flex-direction: column; align-items: flex-end; }
+.audit-search { flex: 0 1 360px; display: grid; width: min(100%, 360px); gap: 5px; }
+.audit-search small { padding-inline: 14px; color: var(--on-surface-variant); font-size: var(--text-xs); }
+.documentation-link { color: var(--primary); text-decoration: underline; text-underline-offset: .14em; }
+@media (prefers-reduced-motion: reduce) {
+  .md-pagination, .record-pager__details, .record-pager__count, .record-pager__bar button, .record-pager__pages button { transition: none; }
+}
 
 @media (max-width: 760px) {
 
   .snapshot-time { display: block; font-size: var(--text-xs); }
 
-  .audit-controls { align-items: stretch; flex-direction: column; }.audit-controls .md-button { justify-content: center; }
-  .md-pagination form { width: 100%; justify-content: center; margin: 6px 0 0; }
+  .audit-search { flex: none; width: 100%; }
 }
 
 .sparkline path { transition: d .35s cubic-bezier(.2,0,0,1), opacity .25s cubic-bezier(.2,0,0,1); }

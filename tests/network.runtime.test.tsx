@@ -107,7 +107,7 @@ it("shows five network alerts and links to the remaining records", () => {
   expect(global.textContent).not.toContain("≥ 150 ms");
   expect(global.textContent).not.toContain("≥ 5%");
   expect(global.querySelectorAll('[role="listitem"]')).toHaveLength(5);
-  expect(global.querySelector('.network-alerts-card__heading')?.textContent).toContain('14 reminders');
+  expect(global.querySelector('.network-alerts-card__heading')?.textContent).toContain('14 pending');
   expect(global.textContent).not.toContain("Network delay 5");
   expect(global.textContent).toContain("Network delay 4");
   fireEvent.click(screen.getByRole("button", { name: "See more records in the alert center" }));

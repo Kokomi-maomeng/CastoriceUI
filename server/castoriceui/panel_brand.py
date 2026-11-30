@@ -125,6 +125,15 @@ def upload_icon_data(value: object) -> bytes:
         raise InvalidPanelIcon("invalid_panel_icon") from error
 
 
+def upload_icon_filename(value: object) -> str:
+    # Display metadata only. The original name never identifies a server file.
+    if not isinstance(value, str) or not 5 <= len(value) <= 180 or not value.lower().endswith(".png"):
+        return ""
+    if any(character in "/\\:" or category(character) in {"Cc", "Cf", "Cs", "Zl", "Zp"} for character in value):
+        return ""
+    return value.strip()
+
+
 def server_icon_path(directory: Path, filename: str) -> Path:
     if not filename.lower().endswith(".png"):
         raise InvalidPanelIcon("panel_icon_unavailable")
@@ -180,4 +189,7 @@ def prepare_icon(payload: dict, directory: Path) -> tuple[dict[str, str], dict[s
         raise InvalidPanelIcon("invalid_panel_icon")
     clean = clean_png(data)
     revision = sha256(clean).hexdigest()
-    return {"type": source, "revision": revision}, {"revision": revision, "data": b64encode(clean).decode("ascii"), "file": filename}
+    stored = {"revision": revision, "data": b64encode(clean).decode("ascii"), "file": filename}
+    if source == "upload":
+        stored["uploadedFileName"] = upload_icon_filename(payload.get("fileName"))
+    return {"type": source, "revision": revision}, stored

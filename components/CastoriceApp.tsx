@@ -10,6 +10,7 @@ import {
 import {
   acknowledgeAlert,
   acknowledgeAllAlerts,
+  acknowledgeFilteredAlerts,
   acknowledgeNetworkAlerts,
   ApiError,
   completeInitialization,
@@ -33,6 +34,7 @@ import { BLANK_FAVICON, DEFAULT_PANEL_TITLE, NO_PANEL_ICON, panelIconUrl } from 
 import { readBooleanPreference, readPreference, writePreference } from "../lib/preferences";
 import { THEME_COLORS, THEME_MODES, type ThemeColor, type ThemeMode } from "../lib/theme";
 import type {
+  AlertFilters,
   BootstrapState,
   DashboardPayload,
   IntegrationId,
@@ -140,7 +142,8 @@ export function CastoriceApp() {
   // The document owns the decoded image, including while authenticated.
   // AuthPage remounts on logout; its lifecycle must not renew the image.
   const loginBackground = useLoginBackground(bootstrap?.appearance ?? { type: "default", url: "", fit: "cover" }, pageEnteredAt);
-  const [session, setSession] = useState<SessionState | null>(null);
+  const [{ session, generation: sessionGeneration }, setAuth] = useState<{ session: SessionState | null; generation: number }>({ session: null, generation: 0 });
+  const activeSessionGeneration = useRef(0);
   const [signingIn, setSigningIn] = useState(false);
   const [bootError, setBootError] = useState(false);
   const [route, setRoute] = useState<PageRoute>("overview");
@@ -185,6 +188,11 @@ export function CastoriceApp() {
   const navigationRef = useRef<HTMLElement>(null);
   const drawerButtonRef = useRef<HTMLButtonElement>(null);
 
+  const replaceSession = useCallback((next: SessionState | null) => {
+    setAuth({ session: next, generation: ++activeSessionGeneration.current });
+    setToast(null);
+  }, []);
+
   const closeDrawer = useCallback(() => {
     setDrawerOpen(false);
     window.requestAnimationFrame(() => drawerButtonRef.current?.focus({ preventScroll: true }));
@@ -223,7 +231,7 @@ export function CastoriceApp() {
         const result = await pendingSession;
         if ("value" in result) {
           if (routeFromHash() === "overview" && result.value.setupComplete) preloadOverviewPage();
-          setSession(result.value);
+          replaceSession(result.value);
         } else if (!(result.error instanceof ApiError && result.error.status === 401)) {
           throw result.error;
         }
@@ -232,7 +240,7 @@ export function CastoriceApp() {
     } catch {
       setBootError(true);
     }
-  }, []);
+  }, [replaceSession]);
   useEffect(() => {
     const timer = window.setTimeout(() => void start(), 0);
     return () => window.clearTimeout(timer);
@@ -286,10 +294,12 @@ export function CastoriceApp() {
   }, []);
 
   const signOut = useCallback(async () => {
+    const generation = activeSessionGeneration.current;
     setSigningOut(true);
     try {
       await logout();
     } catch (error) {
+      if (generation !== activeSessionGeneration.current) return;
       setSigningOut(false);
       setUserMenuOpen(false);
       if (!(error instanceof ApiError && error.status === 401)) {
@@ -298,10 +308,11 @@ export function CastoriceApp() {
         return;
       }
     }
+    if (generation !== activeSessionGeneration.current) return;
     setSigningOut(false);
     dashboardRequest.current?.abort();
     dashboardRequest.current = null;
-    setSession(null);
+    replaceSession(null);
     setSigningIn(false);
     alertAcknowledgementGeneration.current += 1;
     setDashboard(emptyDashboard);
@@ -317,7 +328,7 @@ export function CastoriceApp() {
     setUserMenuOpen(false);
     setRoute("overview");
     window.history.replaceState(null, "", "#/overview");
-  }, [t]);
+  }, [replaceSession, t]);
   const loadDashboard = useCallback(async (refresh = false) => {
     if (!session || (!refresh && dashboardRequest.current)) return;
     dashboardRequest.current?.abort();
@@ -474,9 +485,10 @@ export function CastoriceApp() {
     return () => window.clearTimeout(timer);
   }, [navigate, page, uiSettings.showSetup]);
   const showToast = useCallback((message: string) => {
+    if (!sessionGeneration || activeSessionGeneration.current !== sessionGeneration) return;
     toastSequence.current += 1;
     setToast({ id: toastSequence.current, message });
-  }, []);
+  }, [sessionGeneration]);
   const dismissToast = useCallback(() => {
     setToast(null);
   }, []);
@@ -523,7 +535,7 @@ export function CastoriceApp() {
     alertWriteInFlight.current = true;
     const generation = ++alertAcknowledgementGeneration.current;
     try {
-      if (change === "all") await acknowledgeAllAlerts(); else await acknowledgeAlert(change.episodeId);
+      const saved = change === "all" ? await acknowledgeAllAlerts() : await acknowledgeAlert(change.episodeId);
       if (generation !== alertAcknowledgementGeneration.current) return;
       setDashboard((current) => {
         const network = current.networkAlerts;
@@ -531,11 +543,12 @@ export function CastoriceApp() {
         return {
           ...current,
           alerts: acknowledgedItems(current.alerts, change),
-          alertSummary: current.alertSummary && acknowledgedSummary(current.alertSummary, change),
-          networkAlerts: network && affectsNetwork ? {
+          alertSummary: saved.summary ?? (current.alertSummary && acknowledgedSummary(current.alertSummary, change)),
+          networkAlerts: saved.network ?? (network && affectsNetwork ? {
+            ...network,
             items: acknowledgedItems(network.items, change, true),
             pending: change === "all" ? 0 : Math.max(0, network.pending - 1),
-          } : network,
+          } : network),
         };
       });
       showToast(change === "all" ? t("全部告警已确认", "All alerts acknowledged") : t("告警已确认", "Alert acknowledged"));
@@ -543,6 +556,21 @@ export function CastoriceApp() {
       alertAcknowledgementGeneration.current += 1;
       alertWriteInFlight.current = false;
     }
+  };
+  const confirmFilteredAlerts = async (filters: AlertFilters) => {
+    if (alertWriteInFlight.current) throw new Error("alert_write_in_progress");
+    alertWriteInFlight.current = true;
+    const generation = ++alertAcknowledgementGeneration.current;
+    try {
+      const { count, summary, network } = await acknowledgeFilteredAlerts(filters);
+      if (generation !== alertAcknowledgementGeneration.current) return;
+      setDashboard((current) => ({ ...current, alertSummary: summary, networkAlerts: network }));
+      showToast(t(`已确认 ${count} 条筛选告警`, `Acknowledged ${count} matching alerts`));
+    } finally {
+      alertAcknowledgementGeneration.current += 1;
+      alertWriteInFlight.current = false;
+    }
+    void loadDashboard(true);
   };
   const confirmNetworkAlerts = async () => {
     if (alertWriteInFlight.current) throw new Error("alert_write_in_progress");
@@ -628,7 +656,7 @@ export function CastoriceApp() {
         onSignInStart={route === "overview" ? preloadOverviewPage : undefined}
         onAuthenticated={(next) => {
           setSigningIn(true);
-          setSession(next);
+          replaceSession(next);
           setBootstrap((current) =>
             current ? { ...current, setupRequired: false } : current,
           );
@@ -662,9 +690,8 @@ export function CastoriceApp() {
           }}
           onComplete={async () => {
             await completeInitialization();
-            setSession((current) =>
-              current ? { ...current, setupComplete: true } : current,
-            );
+            setAuth((current) => current.generation === sessionGeneration && current.session
+              ? { ...current, session: { ...current.session, setupComplete: true } } : current);
             navigate("overview");
           }}
         />
@@ -730,6 +757,9 @@ export function CastoriceApp() {
             targets={dashboard.networkTargets}
             alerts={dashboard.networkAlerts?.items ?? alerts}
             networkAlertCount={dashboard.networkAlerts?.pending}
+            networkAlertTotal={dashboard.networkAlerts?.total}
+            acknowledgedActiveNetworkAlerts={dashboard.networkAlerts?.activeAcknowledged}
+            collectionUnavailable={dashboardRequestFailed}
             alertIntegration={integrationFor("alerts")}
             onOpenAlerts={() => navigate("alerts")}
             onAcknowledgeAll={confirmNetworkAlerts}
@@ -767,7 +797,7 @@ export function CastoriceApp() {
             integration={integrationFor("alerts")}
             onConfigure={() => configurePage("alerts")}
             onAcknowledge={confirmAlerts}
-            onAcknowledgeAll={() => confirmAlerts("all")}
+            onAcknowledgeAll={(filters) => filters ? confirmFilteredAlerts(filters) : confirmAlerts("all")}
             onSummaryChange={(summary) => {
               if (!alertWriteInFlight.current) setDashboard((current) => ({ ...current, alertSummary: summary }));
             }}

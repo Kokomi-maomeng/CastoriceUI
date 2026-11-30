@@ -742,9 +742,10 @@ class BackendTests(unittest.TestCase):
             self.assertNotIn("one-time", json.dumps(storage.get_setting("integration_overrides", {})))
 
     def test_server_background_image_stays_in_allowed_directory_and_checks_magic(self) -> None:
+        from test_v50_background import PNG
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "valid.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"safe")
+            (root / "valid.png").write_bytes(PNG)
             image, mime = safe_background_image(root, "valid.png")
             self.assertEqual(image.name, "valid.png")
             self.assertEqual(mime, "image/png")

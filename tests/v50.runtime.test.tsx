@@ -15,9 +15,10 @@ it("keeps default Material on a card even with a saved glass flag and hides its 
   localStorage.setItem("castorice-language", "en");
   const configured = { type: "default" as const, url: "", value: "", fit: "cover" as const, glassEnabled: true };
   vi.spyOn(api, "fetchBackgroundOptions").mockResolvedValue({ files: [], directory: "/var/lib/castoriceui/login-backgrounds", selected: configured, configured });
-  vi.spyOn(backgroundHook, "useLoginBackground").mockReturnValue("");
+  vi.spyOn(backgroundHook, "useLoginBackground").mockReturnValue({ source: "", loading: false });
   const auth = render(<I18nProvider><AuthPage bootstrap={{ setupRequired: false, bootstrapAvailable: false, appearance: configured }} onAuthenticated={vi.fn()} /></I18nProvider>);
   expect(auth.container.querySelector(".auth-card")?.getAttribute("data-glass")).toBe("solid");
+  expect(screen.queryByRole("status", { name: "Loading sign-in background" })).toBeNull();
   auth.unmount();
   render(<I18nProvider><SettingsDialog open onClose={vi.fn()} mode="light" color="violet" onMode={vi.fn()} onColor={vi.fn()} uiSettings={emptyDashboard.uiSettings} onUiSettings={vi.fn()} nodeName="QA node" trafficLimitBytes={1_000_000_000} onEditQuota={vi.fn()} onSaveNodeName={vi.fn()} onToast={vi.fn()} /></I18nProvider>);
   fireEvent.click(screen.getByText("Sign-in background"));

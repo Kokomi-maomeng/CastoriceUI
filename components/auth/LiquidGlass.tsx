@@ -47,10 +47,13 @@ export function LiquidGlass({ background, fit, preset, onTone, onReady }: { back
       onReady(background);
     };
     const schedule = () => { cancelAnimationFrame(scheduled); scheduled = requestAnimationFrame(measure); };
-    image.onload = schedule; image.src = background;
+    image.onload = schedule;
+    // The page already has a decoded background if the glass layer cannot render it.
+    image.onerror = () => onReady(background);
+    image.src = background;
     const observer = new ResizeObserver(schedule); observer.observe(card); observer.observe(page);
     window.addEventListener("resize", schedule);
-    return () => { disposed = true; image.onload = null; cancelAnimationFrame(scheduled); observer.disconnect(); window.removeEventListener("resize", schedule); };
+    return () => { disposed = true; image.onload = image.onerror = null; cancelAnimationFrame(scheduled); observer.disconnect(); window.removeEventListener("resize", schedule); };
   }, [background, fit, onTone, onReady, reduced]);
   return <svg ref={svg} className="auth-glass-optics" aria-hidden="true" focusable="false" width="100%" height="100%">
     {frame?.source === background && !reduced ? <>

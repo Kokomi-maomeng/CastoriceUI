@@ -6,21 +6,53 @@ import runpy
 from pathlib import Path
 import sys
 import tempfile
+import struct
 import threading
 import time
 import unittest
+import zlib
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from castoriceui.background import BackgroundCache, BackgroundUnavailable, CACHE_SECONDS, PROFILES, background_setting
+from castoriceui.background import BackgroundCache, BackgroundUnavailable, CACHE_SECONDS, PROFILES, SAMPLE_BACKGROUND, background_setting, seed_sample_background
 from castoriceui.api import ApiServer
 from castoriceui.config import AppConfig
 from castoriceui.dashboard import DashboardService
-from castoriceui.security import fetch_https_image_api
+from castoriceui.security import fetch_https_image_api, list_background_images
 from castoriceui.storage import Storage
 
-PNG = b"\x89PNG\r\n\x1a\n" + b"synthetic-image"
+def fixture_png(width=8, height=6):
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    header = struct.pack(">2I5B", width, height, 8, 2, 0, 0, 0)
+    rows = (b"\0" + bytes((40, 24, 85)) * width) * height
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
+PNG = fixture_png()
 URL = "https://images.example.com/random"
+
+
+class SampleBackgroundTests(unittest.TestCase):
+    def test_bundled_image_is_listed_and_stays_removed_after_deletion(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / SAMPLE_BACKGROUND.name
+            seed_sample_background(directory)
+            self.assertEqual(image.read_bytes(), SAMPLE_BACKGROUND.read_bytes())
+            self.assertEqual(list_background_images(directory), [image.name])
+            image.unlink()
+            seed_sample_background(directory)
+            self.assertEqual(list_background_images(directory), [])
+
+    def test_existing_image_with_the_sample_name_is_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / SAMPLE_BACKGROUND.name
+            image.write_bytes(PNG)
+            seed_sample_background(directory)
+            self.assertEqual(image.read_bytes(), PNG)
+            image.unlink()
+            seed_sample_background(directory)
+            self.assertFalse(image.exists())
 
 
 class BackgroundTests(unittest.TestCase):
@@ -40,6 +72,17 @@ class BackgroundTests(unittest.TestCase):
 
     def get(self, profile="landscape-1920", seconds=0):
         return self.cache.get(URL, [], profile, seconds)
+
+    def test_rejects_image_over_pixel_budget_and_retains_the_last_safe_background(self):
+        original = self.get()
+        self.now += 2
+        second = fixture_png(10, 10)
+        self.fetch.return_value = (second, "image/png", URL)
+        with patch("castoriceui.background_image.MAX_BACKGROUND_PIXELS", 70):
+            fallback = self.get()
+        self.assertTrue(fallback.stale)
+        self.assertEqual(fallback.generation, original.generation)
+        self.assertEqual(fallback.path.read_bytes(), PNG)
 
     def test_immediate_reload_and_logout_fetch_again_with_safe_burst_coalescing(self):
         self.get(); self.now += 1.1; self.get()

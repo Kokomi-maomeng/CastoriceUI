@@ -5,7 +5,7 @@ import { AuthPage } from "../components/auth/AuthPage";
 import { I18nProvider } from "../lib/i18n";
 import * as backgrounds from "../components/auth/useLoginBackground";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.removeItem("castorice-language"); });
 
 function lighting({ hover = true, reduced = false } = {}) {
   const queries: { matches: boolean; change?: () => void }[] = [];
@@ -82,15 +82,18 @@ it("resets a moving light when accessibility preferences change and cleans up on
 });
 
 it("preserves a usable glass form while its image is pending and reveals the same form after decode", () => {
-  vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue("");
+  vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue({ source: "", loading: false });
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  localStorage.setItem("castorice-language", "en");
   const appearance = { type: "url" as const, url: "/api/v2/auth/background", fit: "cover" as const, glassEnabled: true, glass: "clear" as const };
-  const auth = (background: string) => <I18nProvider><AuthPage background={background} bootstrap={{ setupRequired: false, bootstrapAvailable: false, appearance }} onAuthenticated={vi.fn()} /></I18nProvider>;
-  const view = render(auth(""));
+  const auth = (source: string, loading: boolean) => <I18nProvider><AuthPage background={{ source, loading }} bootstrap={{ setupRequired: false, bootstrapAvailable: false, appearance }} onAuthenticated={vi.fn()} /></I18nProvider>;
+  const view = render(auth("", true));
   const input = view.getByRole("textbox"); fireEvent.change(input, { target: { value: "draft-user" } });
   expect(view.container.querySelector(".auth-card")?.getAttribute("data-glass")).toBe("clear");
   expect(view.container.querySelector(".auth-page")?.getAttribute("data-background-state")).toBe("pending");
-  view.rerender(auth("blob:decoded-synthetic"));
+  expect(view.getByRole("status", { name: "Loading sign-in background" })).toBeTruthy();
+  view.rerender(auth("blob:decoded-synthetic", false));
   expect(view.container.querySelector(".auth-page")?.getAttribute("data-background-state")).toBe("ready");
+  expect(view.queryByRole("status", { name: "Loading sign-in background" })).toBeNull();
   expect(view.getByRole("textbox")).toBe(input); expect(input).toHaveProperty("value", "draft-user");
 });

@@ -83,7 +83,7 @@ it("starts image preparation before a slow session check without flashing the lo
   vi.spyOn(api, "fetchBootstrap").mockReturnValue(new Promise((resolve) => { finishBootstrap = resolve; }));
   let finish!: (value: Awaited<ReturnType<typeof api.fetchSession>>) => void;
   const session = vi.spyOn(api, "fetchSession").mockReturnValue(new Promise((resolve) => { finish = resolve; }));
-  const hook = vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue("");
+  const hook = vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue({ source: "", loading: false });
   render(<I18nProvider><CastoriceApp /></I18nProvider>);
   await waitFor(() => expect(session).toHaveBeenCalledTimes(1));
   await act(async () => finishBootstrap({ setupRequired: false, bootstrapAvailable: false, appearance }));
@@ -99,7 +99,7 @@ it("keeps the sign-in form in place while authenticated dashboard data loads", a
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.spyOn(api, "fetchBootstrap").mockResolvedValue({ setupRequired: false, bootstrapAvailable: false, appearance });
   vi.spyOn(api, "fetchSession").mockRejectedValue(new api.ApiError(401, "unauthenticated"));
-  vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue("");
+  vi.spyOn(backgrounds, "useLoginBackground").mockReturnValue({ source: "", loading: false });
   const signIn = vi.spyOn(api, "login").mockResolvedValue({ username: "qa-admin", csrfToken: "synthetic", expiresAt: Math.floor(Date.now() / 1000) + 3600, setupComplete: true });
   let finishDashboard!: (value: DashboardPayload) => void;
   vi.spyOn(api, "fetchDashboard").mockReturnValue(new Promise((resolve) => { finishDashboard = resolve; }));

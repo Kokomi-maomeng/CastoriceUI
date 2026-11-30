@@ -118,11 +118,11 @@ def run(engine, context):
     # API but discard every entry on navigation, even in a temporary profile.
     # Such browsers use the server's last-image fallback on reload (backend
     # coverage verifies that path), and current-tab memory on decode failures.
-    page.wait_for_function("async()=> (await (await caches.open('castorice-login-background-v7')).keys()).length>0", timeout=5000)
-    page.evaluate("async()=>{const c=await caches.open('castorice-login-background-v7');await c.put('/__qa_cache_probe',new Response('independent-persistence-probe'))}")
+    page.wait_for_function("async()=> (await (await caches.open('castorice-login-background-v8')).keys()).length>0", timeout=5000)
+    page.evaluate("async()=>{const c=await caches.open('castorice-login-background-v8');await c.put('/__qa_cache_probe',new Response('independent-persistence-probe'))}")
     monitor.reload(wait_until="networkidle")
     page.wait_for_function("document.querySelector('.auth-page')?.style.backgroundImage.includes('blob:')")
-    persistent_cache = page.evaluate("async()=>{const c=await caches.open('castorice-login-background-v7');const r=await c.match('/__qa_cache_probe');const persisted=r&&await r.text()==='independent-persistence-probe';await c.delete('/__qa_cache_probe');return !!persisted}")
+    persistent_cache = page.evaluate("async()=>{const c=await caches.open('castorice-login-background-v8');const r=await c.match('/__qa_cache_probe');const persisted=r&&await r.text()==='independent-persistence-probe';await c.delete('/__qa_cache_probe');return !!persisted}")
     print(json.dumps({"engine": engine, "independentCachePersistence": persistent_cache}), flush=True)
     state["server_fallback"] = not persistent_cache
     count = state["images"]

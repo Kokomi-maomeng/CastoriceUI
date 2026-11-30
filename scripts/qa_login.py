@@ -1,6 +1,15 @@
 """Slow-photo, pointer and keyboard-focus checks in the existing glass suite."""
+import time
+
 from playwright.sync_api import expect
 from qa_browser import frames, settled
+
+
+def wait_for_background_request(page, state, label, timeout=8):
+    deadline = time.monotonic() + timeout
+    while not state.get('held') and time.monotonic() < deadline:
+        page.wait_for_timeout(40)
+    assert state.get('held'), f'{label}: new image request did not arrive'
 
 
 def verify_arrival(page, state, appearance, deliver, shots=None, engine='browser'):
@@ -12,7 +21,7 @@ def verify_arrival(page, state, appearance, deliver, shots=None, engine='browser
     expect(page.locator('.auth-background-placeholder')).to_have_css('opacity', '1')
     page.get_by_role('textbox', name='Username', exact=True).fill('arrival-draft')
     page.get_by_label('Password', exact=True).fill('Synthetic-Password-123!')
-    page.wait_for_timeout(250); assert state.get('held')
+    wait_for_background_request(page, state, f'{engine} cold image')
     if shots:
         shots.mkdir(parents=True, exist_ok=True); page.screenshot(path=str(shots / f'{engine}-pending-photo.png'), full_page=True)
     # A failed cold request keeps the material and draft while retrying.
@@ -21,10 +30,7 @@ def verify_arrival(page, state, appearance, deliver, shots=None, engine='browser
     expect(page.locator('.auth-page')).to_have_attribute('data-background-state', 'pending')
     expect(page.locator('.auth-card')).to_have_attribute('data-glass', 'default')
     page.wait_for_function("document.querySelector('.auth-page')?.style.backgroundImage===''")
-    for _ in range(60):
-        if state.get('held'): break
-        page.wait_for_timeout(100)
-    assert state.get('held'), 'cold image retry missing'
+    wait_for_background_request(page, state, f'{engine} cold image retry', timeout=6)
     before = page.locator('.auth-card').bounding_box()
     reveal = frames(page.locator('.auth-background-placeholder'), lambda: deliver(state.pop('held')), False)
     state['hold'] = False

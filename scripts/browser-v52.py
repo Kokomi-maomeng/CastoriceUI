@@ -13,8 +13,8 @@ import time
 import urllib.request
 import ssl
 from unittest.mock import patch
-from playwright.sync_api import sync_playwright
-from qa_browser import settled as settle_view
+from playwright.sync_api import expect, sync_playwright
+from qa_browser import open_page as open_ready_page, settled as settle_view
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
@@ -116,40 +116,56 @@ def main():
                                                 requests.append(int(parse_qs(urlsplit(request.url).query)['pageSize'][0]))
                                         page.on('request', record_request)
                                         t=lambda en,zh: zh if language=='zh' else en
+                                        titles = {'alerts':t('Alerts','告警中心'), 'audit':t('Audit center','审计中心')}
+
+                                        def open_records(section):
+                                            # Open one document per locale. Revisiting the same URL with
+                                            # goto can replace the document and interrupt a dashboard poll.
+                                            if page.url == 'about:blank':
+                                                page.goto(origin+'/#/overview',wait_until='domcontentloaded')
+                                            else:
+                                                page.evaluate("location.hash='/overview'")
+                                            page.locator('.traffic-hero').wait_for()
+                                            open_ready_page(page, section, titles[section])
+
                                         for width,height in ((1440,1000),(390,844),(320,700)):
                                             print(json.dumps({"caseStart": {"engine":engine,"language":language,"motion":motion,"width":width}}), flush=True)
                                             page.set_viewport_size({"width":width,"height":height})
-                                            for section, selector, expand in (("alerts",".alert-row",t("Show all records","展开全部记录")),("audit",".audit-table tbody tr",t("Show all logs","展开全部日志"))):
+                                            for section, selector in (("alerts",".alert-row"),("audit",".audit-table tbody tr")):
                                                 prepare_view()
-                                                page.goto(origin+'/#/'+section,wait_until='networkidle')
-                                                page.locator(selector).nth(29).wait_for()
-                                                assert page.locator(selector).count()==30
-                                                settle_view(page)
-                                                controls=page.locator('.audit-controls');controls.scroll_into_view_if_needed()
-                                                y=page.evaluate('scrollY');calls=len(requests)
-                                                page.get_by_role('button',name=expand,exact=True).click()
+                                                open_records(section)
+                                                page.locator(selector).nth(49).wait_for()
                                                 assert page.locator(selector).count()==50
-                                                animation_count=page.evaluate('window.qaRecordAnimations.filter(item=>item.height).length')
-                                                assert (animation_count>0) == (motion=='no-preference'), ('height animation preference',engine,motion,animation_count)
-                                                assert all(size == 50 for size in requests[calls:]), 'toggle requested a different snapshot size'
-                                                page.wait_for_timeout(260)
-                                                assert abs(page.evaluate('scrollY')-y)<3, ('expand moved scroll',engine,width,y,page.evaluate('scrollY'))
-                                                page.get_by_role('button',name=t('Collapse to latest 30','收起到最近 30 条'),exact=True).click()
-                                                assert page.locator(selector).count()==30
-                                                assert all(size == 50 for size in requests[calls:]), 'toggle requested a different snapshot size'
-                                                page.wait_for_timeout(260)
-                                                assert page.evaluate('scrollY')>0, 'collapse jumped to page top'
-                                                page.get_by_role('button',name=expand,exact=True).click()
+                                                # Hash navigation in the test can restore an earlier scroll position.
+                                                # Measure the compact control at the top before exercising page changes.
+                                                page.evaluate("() => scrollTo({top:0,behavior:'instant'})")
+                                                page.wait_for_function("scrollY === 0")
                                                 settle_view(page)
-                                                page.locator('.md-pagination').get_by_role('button',name='2',exact=True).click()
-                                                page.wait_for_function("document.querySelector('.audit-controls strong').textContent.includes('2')")
+                                                controls=page.locator('.md-pagination')
+                                                expect(controls).to_be_in_viewport(ratio=1)
+                                                try:
+                                                    expect(controls).to_have_attribute('data-docked','false')
+                                                except AssertionError:
+                                                    print(json.dumps({'pagerGeometry': page.evaluate("""() => ({
+                                                        scrollY, viewportHeight: innerHeight,
+                                                        documentHeight: document.documentElement.scrollHeight,
+                                                        anchorTop: document.querySelector('.record-pager-anchor').getBoundingClientRect().top
+                                                    })"""), 'section': section, 'width': width, 'motion': motion, 'language': language}), flush=True)
+                                                    raise
+                                                page.evaluate("() => scrollTo({top:document.body.scrollHeight,behavior:'instant'})")
+                                                expect(controls).to_have_attribute('data-docked','true')
+                                                settle_view(page)
+                                                has_motion = controls.evaluate("e=>getComputedStyle(e).transitionDuration.split(',').some(value=>parseFloat(value)>.05)")
+                                                assert has_motion == (motion=='no-preference')
+                                                controls.get_by_role('button',name='2',exact=True).click()
+                                                expect(controls.locator('.record-pager__count strong')).to_contain_text(t("Page 2 of","第 2 /"))
                                                 assert page.locator(selector).count()==50
                                                 settle_view(page)
-                                                page.get_by_role('button',name=t('Collapse to latest 30','收起到最近 30 条'),exact=True).click()
-                                                assert page.locator(selector).count()==30
+                                                expect(controls).to_have_attribute('data-docked','false')
+                                                assert all(size == 50 for size in requests)
                                                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth+2')
                                             prepare_view()
-                                            page.goto(origin+'/#/alerts',wait_until='networkidle')
+                                            open_records('alerts')
                                             settle_view(page)
                                             assert page.get_by_role('button',name='View evidence',exact=True).count()==0
                                             assert page.get_by_text('Monitor evidence',exact=True).count()==0

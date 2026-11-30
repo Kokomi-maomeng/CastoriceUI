@@ -7,9 +7,9 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from pathlib import Path
 
-from playwright.sync_api import Error, expect, sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from browser_fixture import empty_dashboard
-from qa_browser import settled, frames
+from qa_browser import settled
 
 BASE = os.environ.get('CASTORICEUI_BROWSER_URL', 'https://127.0.0.1:5173').rstrip('/')
 
@@ -18,8 +18,53 @@ def account(index):
     return {'id': f'qa-{index}', 'name': f'QA {index}', 'email': '', 'status': 'registered', 'configuredStatus': 'active', 'expiryStatus': 'notConfigured', 'coreEvidence': 'unknown', 'protocols': ['AnyTLS'], 'usedBytes': 0, 'usageSource': 'unmapped', 'quotaBytes': 0, 'expiresAt': '', 'onlineDevices': 0}
 
 
+def check_pager_animation(pager, docked):
+    # Sample the transition clock directly so coverage does not depend on frame rate.
+    frames = pager.evaluate("""async (nav, docked) => {
+        const footer = nav.parentElement;
+        const details = nav.querySelector('.record-pager__details');
+        const firstPage = details.querySelector('button');
+        const jump = details.querySelector('form');
+        const count = nav.querySelector('.record-pager__count');
+        footer.style.setProperty('--record-pager-duration', '1200ms');
+        try {
+            scrollTo({top: docked ? document.documentElement.scrollHeight : 0, behavior: 'instant'});
+            const deadline = performance.now() + 1000;
+            let motion = [];
+            while (performance.now() < deadline) {
+                await new Promise(requestAnimationFrame);
+                motion = [...nav.getAnimations(), ...details.getAnimations()];
+                if (nav.dataset.docked === String(docked) &&
+                    ['width', 'height'].every(property => motion.some(animation => animation.transitionProperty === property))) break;
+            }
+            if (!['width', 'height'].every(property => motion.some(animation => animation.transitionProperty === property))) {
+                throw new Error('Pagination did not animate width and height');
+            }
+            motion.forEach(animation => animation.pause());
+            await Promise.all(motion.map(animation => animation.ready));
+            const samples = [0, .5, 1].map(progress => {
+                for (const animation of motion) animation.currentTime = progress * animation.effect.getTiming().duration;
+                const box = nav.getBoundingClientRect(), page = firstPage.getBoundingClientRect();
+                return {width: box.width, height: box.height, right: box.right, bottom: box.bottom,
+                        pageX: box.right - page.left, pageY: box.bottom - page.top,
+                        jumpOffset: jump.getBoundingClientRect().top - page.top, countX: count.getBoundingClientRect().left};
+            });
+            motion.forEach(animation => animation.finish());
+            return samples;
+        } finally {
+            footer.style.removeProperty('--record-pager-duration');
+        }
+    }""", docked)
+    start, middle, end = frames
+    sign = 1 if docked else -1
+    for axis in ('width', 'height'):
+        assert sign * (middle[axis] - start[axis]) > 0 and sign * (end[axis] - middle[axis]) > 0, frames
+    for measure in ('right', 'bottom', 'pageX', 'pageY', 'jumpOffset', 'countX'):
+        assert max(frame[measure] for frame in frames) - min(frame[measure] for frame in frames) < 1, (measure, frames)
+
+
 def run(engine, browser, language):
-    context = browser.new_context(ignore_https_errors=True, viewport={'width': 1536, 'height': 960})
+    context = browser.new_context(ignore_https_errors=True, viewport={'width': 1536, 'height': 960}, reduced_motion='no-preference')
     context.add_init_script("localStorage.setItem('castorice-language', '" + language + "'); window.qaCopied=[];Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.qaCopied.push(value)}})")
     page = context.new_page()
     dashboard = empty_dashboard(context, page, BASE)
@@ -94,7 +139,7 @@ def run(engine, browser, language):
     cases = []; animations = []; focus_count = 0
     titles = {'accounts': ('账号管理', 'Account management'), 'alerts': ('告警中心', 'Alerts'), 'audit': ('审计中心', 'Audit center')}
     for section in titles:
-        for index, total in enumerate((0, 1, 29, 30, 31, 121)):
+        for index, total in enumerate((0, 1, 49, 50, 51, 121)):
             width, height = ((1536, 960), (901, 420), (390, 844), (320, 700))[index % 4]
             leave_history()
             page.set_viewport_size({'width': width, 'height': height})
@@ -104,19 +149,19 @@ def run(engine, browser, language):
             state['count'] = total; dashboard['accounts'] = [account(i) for i in range(total)]
             page.evaluate("name=>location.hash='/'+name", section)
             page.get_by_role('heading', name=titles[section][language == 'en'], exact=True).wait_for()
-            footer = page.locator('.audit-controls'); expect(footer).to_contain_text(f'总计 {total} 条' if language == 'zh' else f'{total} total records', timeout=20000)
-            expect(footer.locator('button')).to_have_count(1 if total >= 30 else 0)
-            if total >= 30:
-                expect(footer).to_contain_text('默认显示最近 30 条' if language == 'zh' else 'Showing the latest 30 by default')
-                if total == 121:
-                    settled(page)
-                    try:
-                        sampled = frames(page.locator('.record-transition'), lambda: footer.locator('button').click(), False)
-                    except Error as error:
-                        raise AssertionError((engine, language, section, 'Record expansion animation was not measurable')) from error
-                    animations.append({'section': section, 'frames': len(sampled)})
-                    assert len({round(row['height'], 1) for row in sampled}) >= 3, (section, sampled)
-                    footer.locator('button').click(); settled(page)
+            footer = page.locator('.md-pagination'); expect(footer).to_contain_text(f'总计 {total} 条' if language == 'zh' else f'{total} total records', timeout=20000)
+            next_page = footer.locator('.record-pager__bar button').last
+            if total <= 50:
+                expect(next_page).to_be_disabled()
+            else:
+                expect(next_page).to_be_enabled()
+            if total == 121:
+                settled(page)
+                check_pager_animation(footer, True)
+                expect(footer).to_have_attribute('data-docked','true')
+                check_pager_animation(footer, False)
+                expect(footer).to_have_attribute('data-docked','false')
+                animations.append({'section': section, 'dockedAndCollapsed': True})
             if not page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'):
                 print(json.dumps({'viewport': width, 'overflow': page.evaluate("()=>{const shell=document.querySelector('.app-main'), bounds=shell.getBoundingClientRect();return {viewport:innerWidth, scrollWidth:document.documentElement.scrollWidth, shellLeft:bounds.left, shellWidth:bounds.width, elements:[...document.querySelectorAll('#main-content *')].filter(e=>{const r=e.getBoundingClientRect();return r.right>innerWidth+1&&r.width>0}).slice(0,16).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.textContent.slice(0,80)}))}}")}), flush=True)
                 page.screenshot(path='outputs/v61-overflow.png')

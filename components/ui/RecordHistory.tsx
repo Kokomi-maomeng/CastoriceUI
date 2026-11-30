@@ -1,7 +1,6 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useI18n } from "../../lib/i18n";
 import { Button } from "./Button";
-import { RECORD_PREVIEW_LIMIT } from "../../lib/record-history";
 import { Icon } from "./Icon";
 
 export function AnimatedRecords({ children, transitionKey, itemCount, ready = true, liveKey }: { children: ReactNode; transitionKey: string; itemCount: number; ready?: boolean; liveKey?: string }) {
@@ -61,32 +60,132 @@ export function AnimatedRecords({ children, transitionKey, itemCount, ready = tr
 }
 
 function pageItems(current: number, total: number): Array<number | string> {
-  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
-  const pages = [...new Set([1, 2, total - 1, total, current - 1, current, current + 1])].filter((page) => page > 0 && page <= total).sort((a, b) => a - b);
-  return pages.flatMap((page, index) => index && page - pages[index - 1] > 1 ? [`ellipsis-${page}`, page] : [page]);
+  if (total <= 5) return Array.from({ length: total }, (_, index) => index + 1);
+  if (current <= 2 || current >= total - 1) return [1, 2, "middle", total - 1, total];
+  return [1, "before", current, "after", total];
 }
 
-export function RecordHistoryControls({ expanded, loading, total, page, totalPages, onExpandedChange, kind }: {
-  expanded: boolean; loading: boolean; total: number; page: number; totalPages: number;
-  onExpandedChange: (expanded: boolean) => void; kind: "audit" | "alerts" | "accounts";
+export function RecordPager({ total, page, totalPages, onPageChange, label, loading = false, unavailable = false }: {
+  total: number; page: number; totalPages: number; onPageChange: (page: number) => void;
+  label: string; loading?: boolean; unavailable?: boolean;
 }) {
   const { t } = useI18n();
-  if (total < RECORD_PREVIEW_LIMIT) return <div className="audit-controls audit-controls--total" aria-live="polite"><span>{loading ? t("正在读取记录", "Loading records") : t(`总计 ${total} 条`, `${total} total records`)}</span></div>;
-  return <div className="audit-controls">
-    <div><strong>{loading ? t("正在读取记录", "Loading records") : expanded ? t(`第 ${page}/${totalPages} 页`, `Page ${page} of ${totalPages}`) : t(`默认显示最近 ${RECORD_PREVIEW_LIMIT} 条`, `Showing the latest ${RECORD_PREVIEW_LIMIT} by default`)}</strong><span>{t(`总计 ${total} 条`, `${total} total records`)}</span></div>
-    {!expanded ? <Button variant="outlined" icon="unfold_more" onClick={() => onExpandedChange(true)}>{kind === "audit" ? t("展开全部日志", "Show all logs") : t("展开全部记录", "Show all records")}</Button> : <Button variant="text" icon="unfold_less" onClick={() => onExpandedChange(false)}>{t("收起到最近 30 条", "Collapse to latest 30")}</Button>}
-  </div>;
-}
-
-export function RecordPagination({ page, totalPages, onPageChange, label, loading = false }: { page: number; totalPages: number; onPageChange: (page: number) => void; label: string; loading?: boolean }) {
-  const { t } = useI18n();
+  const anchor = useRef<HTMLDivElement>(null);
+  const options = useRef<HTMLDivElement>(null);
+  const [nearBottom, setNearBottom] = useState(false);
+  const [returning, setReturning] = useState(false);
   const [jump, setJump] = useState("");
-  const go = (next: number) => { if (!loading && Number.isSafeInteger(next)) onPageChange(Math.min(totalPages, Math.max(1, next))); };
-  if (totalPages <= 1) return null;
-  return <nav className="md-pagination" aria-label={label} aria-busy={loading}>
-    <button onClick={() => go(page - 1)} disabled={loading || page === 1} aria-label={t("上一页", "Previous page")}><Icon name="chevron_left" size={18} /></button>
-    {pageItems(page, totalPages).map((item) => typeof item === "number" ? <button key={item} disabled={loading} className={page === item ? "is-current" : ""} aria-current={page === item ? "page" : undefined} onClick={() => go(item)}>{item}</button> : <span key={item}>…</span>)}
-    <button onClick={() => go(page + 1)} disabled={loading || page === totalPages} aria-label={t("下一页", "Next page")}><Icon name="chevron_right" size={18} /></button>
-    <form onSubmit={(event) => { event.preventDefault(); go(Number(jump)); setJump(""); }}><label><span>{t("跳至", "Go to")}</span><input disabled={loading} inputMode="numeric" pattern="[0-9]*" value={jump} onChange={(event) => setJump(event.target.value.replace(/\D/g, ""))} aria-label={t("输入页码", "Enter page number")} /><span>/ {totalPages}</span></label><Button type="submit" compact disabled={loading || !jump}>{t("跳转", "Go")}</Button></form>
-  </nav>;
+  const hasDetails = totalPages > 1;
+  const docked = hasDetails && nearBottom;
+  const disabled = loading || unavailable;
+  useLayoutEffect(() => {
+    const controls = options.current;
+    const nav = controls?.closest("nav");
+    const footer = nav?.parentElement;
+    const bar = nav?.querySelector(".record-pager__bar");
+    if (!controls || !nav || !footer || !bar) return;
+
+    const syncSize = () => {
+      // Reuse the footer width without size containment, which can leave
+      // viewport media styles stale on older WebKit during a window resize.
+      const availableWidth = footer.clientWidth;
+      footer.style.setProperty("--record-pager-available-width", availableWidth + "px");
+      footer.toggleAttribute("data-pager-narrow", availableWidth <= 331);
+      const { width, height } = controls.getBoundingClientRect();
+      const barHeight = bar.getBoundingClientRect().height;
+      footer.style.setProperty("--record-pager-details-width", width + "px");
+      footer.style.setProperty("--record-pager-details-height", height + "px");
+      // Keep the bottom of the page stationary while the card changes height.
+      footer.style.setProperty("--record-pager-bar-height", barHeight + "px");
+    };
+    syncSize();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(syncSize);
+    observer?.observe(footer);
+    observer?.observe(controls);
+    observer?.observe(bar);
+    return () => {
+      observer?.disconnect();
+      footer.style.removeProperty("--record-pager-available-width");
+      footer.removeAttribute("data-pager-narrow");
+      footer.style.removeProperty("--record-pager-details-width");
+      footer.style.removeProperty("--record-pager-details-height");
+      footer.style.removeProperty("--record-pager-bar-height");
+    };
+  }, [hasDetails]);
+  useEffect(() => {
+    const marker = anchor.current;
+    if (!marker || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => setNearBottom(entry.isIntersecting), { rootMargin: "0px 0px 30px" });
+    observer.observe(marker);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    let previousScrollY = Math.max(0, window.scrollY);
+    let showingArrow = false;
+    const handleScroll = () => {
+      const scrollY = Math.max(0, window.scrollY);
+      if (scrollY === previousScrollY) return;
+      const movingUp = scrollY > 0 && scrollY < previousScrollY;
+      previousScrollY = scrollY;
+      if (movingUp === showingArrow) return;
+      if (movingUp) {
+        const viewport = document.scrollingElement;
+        // Ignore rubber-band scrolling that only returns to the bottom edge.
+        if (viewport && scrollY >= viewport.scrollHeight - viewport.clientHeight - .5) return;
+      }
+      showingArrow = movingUp;
+      setReturning(movingUp);
+    };
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+  const scrollToTop = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.detail === 0) {
+      const heading = anchor.current?.closest(".record-page")?.querySelector("h1");
+      if (heading) {
+        heading.tabIndex = -1;
+        heading.focus({ preventScroll: true });
+      }
+    }
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduceMotion ? "instant" : "smooth" });
+  };
+  const go = (next: number) => {
+    if (disabled || !Number.isSafeInteger(next)) return;
+    const destination = Math.min(totalPages, Math.max(1, next));
+    if (destination === page) return;
+    onPageChange(destination);
+    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const scrollToTopLabel = t("回到顶部", "Back to top");
+  return <>
+    <div ref={anchor} className="record-pager-anchor" aria-hidden="true" />
+    <div className="record-pager-footer">
+      <nav className="md-pagination" aria-label={label} aria-busy={loading} data-docked={docked}>
+        <div className="record-pager__bar">
+          <button type="button" onClick={() => go(page - 1)} disabled={disabled || page === 1} aria-label={t("上一页", "Previous page")}><Icon name="chevron_left" size={20} /></button>
+          <div className="record-pager__status" data-returning={returning}>
+            <div className="record-pager__count" aria-live="polite" aria-hidden={returning}>
+              <strong>{t(`第 ${page} / ${totalPages} 页`, `Page ${page} of ${totalPages}`)}</strong>
+              <small>{unavailable ? t("记录读取失败", "Records unavailable") : loading && !total ? t("正在读取记录", "Loading records") : t(`总计 ${total} 条`, `${total} total records`)}</small>
+            </div>
+            <button type="button" className="record-pager__to-top" inert={!returning} aria-hidden={!returning} aria-label={scrollToTopLabel} title={scrollToTopLabel} onClick={scrollToTop}>
+              <Icon name="arrow_upward" size={20} />
+            </button>
+          </div>
+          <button type="button" onClick={() => go(page + 1)} disabled={disabled || page >= totalPages} aria-label={t("下一页", "Next page")}><Icon name="chevron_right" size={20} /></button>
+        </div>
+        {hasDetails ? <div className="record-pager__details" inert={!docked} aria-hidden={!docked}>
+          <div ref={options} className="record-pager__options">
+            <div className="record-pager__pages">{pageItems(page, totalPages).map((item) => typeof item === "number" ?
+              <button type="button" key={item} disabled={disabled} className={page === item ? "is-current" : ""} aria-current={page === item ? "page" : undefined} onClick={() => go(item)}>{item}</button> : <span key={item} aria-hidden="true">…</span>)}</div>
+            <form onSubmit={(event) => { event.preventDefault(); go(Number(jump)); setJump(""); }}>
+              <input disabled={disabled} inputMode="numeric" maxLength={7} value={jump} onChange={(event) => setJump(event.target.value.replace(/\D/g, ""))} aria-label={t("输入页码", "Enter page number")} placeholder={t("页码", "Page")} />
+              <Button type="submit" compact disabled={disabled || !jump}>{t("跳转", "Go")}</Button>
+            </form>
+          </div>
+        </div> : null}
+      </nav>
+    </div>
+  </>;
 }

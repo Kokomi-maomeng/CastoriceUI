@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from castoriceui.api import ApiServer, INSTALL_MARKER  # noqa: E402
 from castoriceui import __version__  # noqa: E402
+from castoriceui.background import seed_sample_background  # noqa: E402
 from castoriceui.config import AppConfig  # noqa: E402
 from castoriceui.dashboard import DashboardService  # noqa: E402
 from castoriceui.storage import Storage  # noqa: E402
@@ -35,6 +36,10 @@ def main() -> None:
             handle.write(token + "\n")
         print(token)
         return
+    try:
+        seed_sample_background(config.login_background_directory)
+    except OSError as error:
+        event("login-background", "sample-seed-failed", exceptionType=type(error).__name__)
     storage = Storage(config.database_path, config.audit_retention_days)
     dashboard = DashboardService(config, storage)
     server = ApiServer(config, storage, dashboard)

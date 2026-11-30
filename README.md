@@ -1,6 +1,6 @@
 # CastoriceUI
 
-![Version](https://img.shields.io/badge/version-6.6.3-6750A4)
+![Version](https://img.shields.io/badge/version-6.6.4-6750A4)
 ![License](https://img.shields.io/badge/license-MIT-42664F)
 ![Debian](https://img.shields.io/badge/Debian-12%20%2F%2013-A81D33)
 
@@ -56,7 +56,7 @@ Debian 源码环境先安装 `python3-venv`。Windows PowerShell 用 `python -m 
 
 ## 文档
 
-- [v6.6.3 发布说明](docs/RELEASE_NOTES_v6.6.3.md)
+- [v6.6.4 本地预览说明](docs/RELEASE_NOTES_v6.6.4.md)
 - [部署与回退](docs/DEPLOYMENT.md) · [API 与数据源](docs/INTEGRATION.md) · [监控指标](docs/MONITORING.md)
 - [登录背景与液态玻璃](docs/V5.3_BACKGROUND.md) · [浏览器支持](docs/BROWSER_SUPPORT.md)
 - [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [MIT 许可证](LICENSE)

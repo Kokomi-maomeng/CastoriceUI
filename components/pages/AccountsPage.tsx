@@ -9,7 +9,8 @@ import { Card } from "../ui/Card";
 import { Chip } from "../ui/Chip";
 import { Icon } from "../ui/Icon";
 import { PageHeader } from "../ui/Page";
-import { AnimatedRecords, RecordHistoryControls, RecordPagination } from "../ui/RecordHistory";
+import { AnimatedRecords, RecordPager } from "../ui/RecordHistory";
+import { PROJECT_URL } from "../../lib/project";
 import { useLocalRecordHistory } from "../../lib/useLocalRecordHistory";
 import { AccountSubscriptions } from "./AccountSubscriptions";
 import { AnchoredPopover } from "../ui/AnchoredPopover";
@@ -60,7 +61,7 @@ export function AccountsPage({ accounts, unattributedBytes = null, subscriptions
 
   const criteriaKey = JSON.stringify([query, status, protocols, sort]);
   const history = useLocalRecordHistory(filtered, criteriaKey);
-  const resultKey = JSON.stringify([criteriaKey, history.expanded, history.page]);
+  const resultKey = JSON.stringify([criteriaKey, history.page]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [subscriptionOpen, setSubscriptionOpen] = useState(false);
   const selectedAccount = accounts.find((account) => account.id === selectedId);
@@ -71,8 +72,10 @@ export function AccountsPage({ accounts, unattributedBytes = null, subscriptions
     { value: "unknown", label: t("账号状态未知", "Account status unknown") },
   ] as const;
 
-  return <div className="page-content page-enter">
-    <PageHeader eyebrow={t("账号状态", "Account status")} title={t("账号管理", "Account management")} />
+  return <div className="page-content page-enter record-page">
+    <PageHeader eyebrow={t("账号状态", "Account status")} title={t("账号管理", "Account management")}
+      description={<>{t("在这里查看账号状态、流量和订阅。新增、停用账号或修改身份映射，请编辑服务器的受保护配置。", "View account status, traffic, and subscriptions here. Add or disable accounts and edit identity mappings in the server's protected configuration.")}{" "}
+        <a className="documentation-link" href={`${PROJECT_URL}/blob/main/docs/INTEGRATION.md#traffic-samples-and-account-totals`} target="_blank" rel="noreferrer">{t("账号配置说明", "Account configuration guide")}</a></>} />
     <IntegrationGate status={integration} name="Hysteria2 账号统计" nameEn="Hysteria2 account statistics" description="连接 Traffic Stats API 并配置身份映射后显示账号用量。" descriptionEn="Connect the Traffic Stats API and configure identity mappings to show account usage." onConfigure={onConfigure} />
     <Card variant="outlined" className="table-panel accounts-panel">
       <AnimatedRecords itemCount={history.items.length} transitionKey="accounts"><div className="responsive-table accounts-table"><table>
@@ -127,9 +130,8 @@ export function AccountsPage({ accounts, unattributedBytes = null, subscriptions
           </tr>;
         })}{filtered.length === 0 ? <tr><td colSpan={5}><span role="status">{t("没有符合条件的账号。", "No matching accounts.")}</span></td></tr> : null}</tbody>
       </table></div></AnimatedRecords>
-      <RecordHistoryControls kind="accounts" expanded={history.expanded} loading={false} total={filtered.length} page={history.page} totalPages={history.totalPages} onExpandedChange={history.toggleExpanded} />
-      {history.expanded ? <RecordPagination page={history.page} totalPages={history.totalPages} onPageChange={history.setPage} label={t("账号分页", "Account pagination")} /> : null}
     </Card>
+    <RecordPager total={filtered.length} page={history.page} totalPages={history.totalPages} onPageChange={history.setPage} label={t("账号分页", "Account pagination")} />
     {selectedAccount ? <AccountSubscriptions key={selectedAccount.id} open={subscriptionOpen} account={selectedAccount} subscriptions={subscriptions} onClose={() => setSubscriptionOpen(false)} onToast={onToast} /> : null}
   </div>;
 }

@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { RECORD_PREVIEW_LIMIT } from "./record-history";
 
 interface RecordPage<T> { items: T[]; total: number; page: number; totalPages: number }
 
-/** Fetch 50 once; the compact view is a local slice of the same snapshot. */
 export function useRecordHistory<T, R extends RecordPage<T>>(queryKey: string, load: (page: number, signal: AbortSignal) => Promise<R>, refreshKey?: unknown, pollIntervalMs?: number) {
-  const [expanded, setExpanded] = useState(false);
-  const [page, setPage] = useState(1);
+  const [position, setPosition] = useState({ key: queryKey, page: 1 });
+  const page = position.key === queryKey ? position.page : 1;
+  if (position.key !== queryKey) setPosition({ key: queryKey, page: 1 });
   const [snapshot, setSnapshot] = useState<{ key: string; data: R } | null>(null);
   const result = snapshot?.key === queryKey ? snapshot.data : null;
   const [retryKey, setRetryKey] = useState(0);
@@ -33,7 +32,7 @@ export function useRecordHistory<T, R extends RecordPage<T>>(queryKey: string, l
         if (data.page === 1) cache.current.first = data;
         setSnapshot({ key: queryKey, data });
         setLoadError(false);
-        if (data.page !== page) setPage(data.page);
+        if (data.page !== page) setPosition({ key: queryKey, page: data.page });
       } catch {
         if (!controller.signal.aborted) setLoadError(true);
       } finally {
@@ -46,20 +45,18 @@ export function useRecordHistory<T, R extends RecordPage<T>>(queryKey: string, l
     void read();
     return () => { controller.abort(); window.clearTimeout(nextPoll); };
   }, [queryKey, load, page, refreshKey, retryKey, pollIntervalMs]);
-  const reconcile = (update: (data: R, key: string) => R) => {
+  const retry = () => {
     // A read started before a confirmed write must not restore its old data.
+    activeRequest.current?.abort();
+    setLoading(true);
+    setRetryKey((value) => value + 1);
+  };
+  const reconcile = (update: (data: R, key: string) => R) => {
     activeRequest.current?.abort();
     if (cache.current.first) cache.current.first = update(cache.current.first, cache.current.key);
     setSnapshot((current) => current && { ...current, data: update(current.data, current.key) });
     setRetryKey((value) => value + 1);
   };
-  const toggleExpanded = (value: boolean) => {
-    setExpanded(value);
-    if (page !== 1) {
-      if (cache.current.key === queryKey && cache.current.first) { setSnapshot({ key: queryKey, data: cache.current.first }); setLoading(false); }
-      setPage(1);
-    }
-  };
-  const showExpanded = expanded && (result?.total ?? 0) >= RECORD_PREVIEW_LIMIT;
-  return { result, items: (showExpanded ? result?.items : result?.items.slice(0, RECORD_PREVIEW_LIMIT)) ?? [], expanded: showExpanded, toggleExpanded, page, setPage, loading, loadError, reconcile, retry: () => { setLoading(true); setRetryKey((value) => value + 1); } };
+  return { result, items: result?.items ?? [], setPage: (next: number) => setPosition({ key: queryKey, page: next }),
+    loading: loading || (result !== null && result.page !== page), loadError, reconcile, retry };
 }

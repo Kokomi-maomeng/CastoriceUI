@@ -253,7 +253,7 @@ export interface DashboardPayload {
   services: ServiceStatus[];
   alerts: AlertItem[];
   alertSummary?: AlertSummary;
-  networkAlerts?: { items: AlertItem[]; pending: number };
+  networkAlerts?: NetworkAlertPreview;
   integrations: IntegrationStatus[];
   uiSettings: UiSettings;
 }
@@ -277,7 +277,7 @@ export interface UiSettings {
 
 export type PanelIcon = { type: "none" | "server" | "upload"; revision: string };
 
-export type PanelIconInput = { type: "none" } | { type: "server"; file: string } | { type: "upload"; data: string };
+export type PanelIconInput = { type: "none" } | { type: "server"; file: string } | { type: "upload"; data: string; fileName?: string };
 
 export interface LoginAppearance {
   type: "default" | "url" | "server";
@@ -376,6 +376,21 @@ export interface AlertPageResponse {
   pageSize: number;
   totalPages: number;
   summary: AlertSummary;
+  matchingPending?: number;
+}
+
+export interface AlertFilters {
+  status?: "" | "active" | "recovered";
+  severity?: "" | AlertItem["severity"];
+  start?: string;
+  end?: string;
+}
+
+export interface NetworkAlertPreview {
+  items: AlertItem[];
+  pending: number;
+  total?: number;
+  activeAcknowledged?: number;
 }
 
 export interface Subscription {

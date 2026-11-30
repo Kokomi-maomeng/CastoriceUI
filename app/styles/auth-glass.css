@@ -3,6 +3,21 @@
 .auth-page--custom::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgb(0 0 0 / .18); pointer-events: none; }
 .auth-background-placeholder { position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--auth-backdrop); opacity: 1; transition: opacity 480ms var(--motion-standard); }
 .auth-page[data-background-state="ready"] .auth-background-placeholder { opacity: 0; }
+.auth-background-loading {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--outline-variant);
+  border-radius: 50%;
+  background: var(--surface-container-lowest);
+  box-shadow: 0 2px 8px rgb(var(--shadow-color) / .16);
+  pointer-events: none;
+}
 .auth-card {
   --auth-ink: var(--on-surface);
   --auth-input-fill: color-mix(in srgb, var(--surface-container-lowest) 82%, var(--surface-container-high));

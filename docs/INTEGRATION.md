@@ -37,6 +37,7 @@ Authenticated endpoints:
 | GET | `/api/v2/dashboard` | Bounded real/stale operational snapshot |
 | GET | `/api/v2/alerts` | Filter and paginate current and historical alert episodes |
 | POST | `/api/v2/alerts/ack-all` | Acknowledge all pending episodes |
+| POST | `/api/v2/alerts/ack-filtered` | Acknowledge pending episodes that match the provided status, severity and date bounds across all pages. At least one filter is required. |
 | POST | `/api/v2/network/alerts/ack-all` | Acknowledge only pending network episodes and return updated counts |
 | GET | `/api/v2/monitoring` | Freshness, service, maintenance and resource evidence |
 | GET | `/api/v2/network/:id/history` | Measured network history for the requested family/time range |
@@ -144,7 +145,7 @@ Changing the list clears the probe cache so old values are not attributed to new
 - Embedded credentials, query strings, fragments, remote/private hostnames, and metadata addresses are rejected before requests.
 - Strict authenticated probes use short timeouts and do not follow redirects.
 - Subscription validation URLs and image API login backgrounds require HTTPS.
-- Image API backgrounds are fetched through a bounded same-origin proxy. Every hop must resolve only to public IP addresses; credentials and fragments are rejected, responses are limited to 30 MB, and image magic bytes are verified.
+- Image API backgrounds are fetched through a bounded same-origin proxy. Every hop must resolve only to public IP addresses. Credentials and fragments are rejected. Only static PNG, JPEG and WebP are served, up to 30 MB, 4096 pixels per side and 12 million total pixels. The same dimension limits apply to server files and previously cached server images.
 - Server images must remain in the configured directory, be no larger than 5 MiB, and have PNG/JPEG/WebP magic bytes.
 
 ## Initialization requirements

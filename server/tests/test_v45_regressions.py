@@ -338,10 +338,11 @@ class AuditRegressions(unittest.TestCase):
             server.shutdown(); server.server_close(); thread.join(2)
 
     def test_background_parallel_requests_share_one_download_and_backoff(self) -> None:
+        from test_v50_background import PNG
         self.start_api()
         def image(*_args, **_kwargs):
             time.sleep(0.03)
-            return b"\x89PNG\r\n\x1a\nsynthetic-image", "image/png", "https://example.com/image"
+            return PNG, "image/png", "https://example.com/image"
         with patch("castoriceui.background.fetch_https_image_api", side_effect=image) as fetch:
             self.server.backgrounds.get("https://example.com/image", [], seconds=60)
             with ThreadPoolExecutor(max_workers=8) as pool:

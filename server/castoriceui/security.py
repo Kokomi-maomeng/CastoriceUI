@@ -542,11 +542,14 @@ def _validated_background_candidate(root_path: Path, candidate: Path, max_bytes:
     resolved_candidate = candidate.resolve()
     if resolved_candidate.parent != root_path or resolved_candidate.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp"}:
         raise ValueError("Background image is outside the allowed image directory")
-    if not resolved_candidate.is_file() or not 0 < resolved_candidate.stat().st_size <= max_bytes:
+    if not resolved_candidate.is_file():
         raise ValueError("Background image is unavailable or exceeds 5 MiB")
     with resolved_candidate.open("rb") as image:
-        header = image.read(16)
-    mime = _image_mime(header)
+        from .background_image import inspect_background_image
+        size = resolved_candidate.stat().st_size
+        if not 0 < size <= max_bytes:
+            raise ValueError("Background image is unavailable or exceeds its byte limit")
+        mime = inspect_background_image(image, size)
     return resolved_candidate, mime
 
 

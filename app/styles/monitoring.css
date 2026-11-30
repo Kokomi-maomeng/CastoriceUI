@@ -37,6 +37,13 @@
 .network-alerts-card__more { margin-top: 4px; }
 .network-alerts-card__more .md-button { max-width: 100%; white-space: normal; text-align: start; }
 .network-alerts-card__empty { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-container-low); color: var(--on-surface-variant); font-size: var(--text-xs); line-height: 1.4; }
+.network-alerts-card__observation { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--surface-container-high); color: var(--on-surface); font-size: var(--text-xs); line-height: 1.4; }
+.network-target-address { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 10px; }
+.network-target-address > div { min-width: 0; display: grid; gap: 3px; }
+.network-target-address small { color: var(--on-surface-variant); font-size: var(--text-xs); }
+.network-target-address code { overflow-wrap: anywhere; user-select: text; }
+.network-target-address button { flex: 0 0 40px; min-width: 40px; padding-inline: 0; }
+.network-target__identity span { white-space: normal; overflow-wrap: anywhere; }
 .network-alert-editor { margin: 0; min-width: 0; padding: 12px; border: 1px solid var(--outline-variant); border-radius: 12px; }
 .network-alert-editor legend { padding: 0 6px; font-size: var(--text-sm); font-weight: 600; }
 .network-alert-editor label { display: grid; grid-template-rows: 1fr auto; gap: 6px; min-width: 0; color: var(--on-surface-variant); font-size: var(--text-sm); }

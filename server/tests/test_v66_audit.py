@@ -110,7 +110,7 @@ class HttpAuditRegressions(unittest.TestCase):
             return PNG + chunk(b"IHDR", header) + ancillary + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
         def upload(data):
-            return self.call(save, "PUT", {"type": "upload", "data": base64.b64encode(data).decode()})[:2]
+            return self.call(save, "PUT", {"type": "upload", "data": base64.b64encode(data).decode(), "fileName": "演示图标.png"})[:2]
 
         source = image(64, 64, (24, 4, 80))
         status, uploaded = upload(image(64, 64, (24, 4, 80), chunk(b"tEXt", b"Comment\0Synthetic metadata")))
@@ -118,6 +118,8 @@ class HttpAuditRegressions(unittest.TestCase):
         icon = "/api/v2/auth/panel-icon?v=" + uploaded["revision"]
         self.assertEqual(self.call(icon, "GET", headers={})[:2], (200, source))
         self.assertEqual(self.call(bootstrap, "GET", headers={})[1]["panelIcon"], uploaded)
+        self.assertEqual(self.call(options, "GET")[1]["uploadedFileName"], "演示图标.png")
+        self.assertNotIn("演示图标.png", json.dumps(self.call(bootstrap, "GET", headers={})[1], ensure_ascii=False))
         for data, message in [(b"bad", "invalid_panel_icon"), (source[:-1], "invalid_panel_icon"),
                               (image(64, 32, (24, 4, 80)), "panel_icon_dimensions"),
                               (b"x" * (MAX_ICON_BYTES + 1), "panel_icon_too_large"),
@@ -156,8 +158,35 @@ class HttpAuditRegressions(unittest.TestCase):
         status, body, _ = self.call("/api/v2/network/alerts/ack-all")
         self.assertEqual(status, 200)
         self.assertEqual((body["count"], body["network"]["pending"], body["summary"]["pending"], body["summary"]["critical"]), (1, 0, 3, 3))
+        self.assertEqual((body["network"]["total"], body["network"]["activeAcknowledged"]), (1, 1))
         with self.storage.connect() as db:
             self.assertIsNotNone(db.execute("SELECT acknowledged_at FROM alert_state WHERE alert_id='network-example'").fetchone()[0])
+
+    def test_filtered_ack_covers_all_matching_pages_and_leaves_other_episodes_pending(self):
+        with self.storage.connect() as db:
+            recent = "2026-11-26T12:00:00+00:00"
+            for index in range(64):
+                event = f"scope-warning-{index}"
+                db.execute("INSERT INTO alert_history(episode_id,alert_id,started_at,payload_json) VALUES (?,?,?,?)",
+                           (event, event, recent, json.dumps({"severity": "warning"})))
+            for event, severity, started, resolved in (
+                ("scope-earlier", "warning", "2026-11-24T12:00:00+00:00", None),
+                ("scope-critical", "critical", recent, None),
+                ("scope-recovered", "warning", recent, "2026-11-26T13:00:00+00:00"),
+            ):
+                db.execute("INSERT INTO alert_history(episode_id,alert_id,started_at,resolved_at,payload_json) VALUES (?,?,?,?,?)",
+                           (event, event, started, resolved, json.dumps({"severity": severity})))
+        filters = {"status": "active", "severity": "warning", "start": "2026-11-26T00:00:00+00:00",
+                   "end": "2026-11-27T00:00:00+00:00"}
+        endpoint = "/api/v2/alerts/ack-filtered"
+        self.assertEqual(self.call(endpoint, body={})[0], 400)
+        self.assertEqual(self.call(endpoint, body={"status": "all"})[0], 400)
+        status, result, _ = self.call(endpoint, body=filters)
+        self.assertEqual((status, result["count"], result["summary"]["pending"]), (200, 64, 3))
+        self.assertEqual(self.call(endpoint, body=filters)[1]["count"], 0)
+        self.assertEqual(self.storage.alert_page(status="active", severity="warning", start=filters["start"], end=filters["end"])["matchingPending"], 0)
+        self.assertEqual({item["alertId"] for item in self.storage.alert_page(pending=True)["items"]},
+                         {"scope-earlier", "scope-critical", "scope-recovered"})
 
     def test_audit_search_body_and_legacy_query_do_not_log_search_text(self):
         marker = "synthetic-private-query"

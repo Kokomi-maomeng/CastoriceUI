@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { backgroundCacheKey, backgroundProfile } from "../../lib/login-background";
 import type { LoginAppearance } from "../../lib/types";
 
-const CACHE_NAME = "castorice-login-background-v7";
-const LEGACY_CACHES = ["castorice-login-background-v6", "castorice-login-background-v5"];
+const CACHE_NAME = "castorice-login-background-v8";
+const LEGACY_CACHES = ["castorice-login-background-v7", "castorice-login-background-v6", "castorice-login-background-v5"];
 const MAX_IMAGE_BYTES = 30_000_000;
 type StoredImage = { key: string; blob: Blob; fetchedAt: number; stale: boolean };
+export type LoginBackground = { source: string; loading: boolean };
 let lastImage: StoredImage | undefined;
 
 function releaseImageUrl(url: string) {
@@ -13,13 +14,14 @@ function releaseImageUrl(url: string) {
   try { URL.revokeObjectURL(url); } catch { /* A stopped document already owns no usable image URL. */ }
 }
 
-export function useLoginBackground(appearance: LoginAppearance, enteredAt?: number): string {
-  const [source, setSource] = useState("");
+export function useLoginBackground(appearance: LoginAppearance, enteredAt?: number): LoginBackground {
   const [cacheCheckedAt] = useState(() => enteredAt ?? Date.now());
   const activeUrl = useRef("");
   const [profile] = useState(() => backgroundProfile(innerWidth, innerHeight));
   const key = appearance.url ? backgroundCacheKey(appearance, profile) : "";
   const seconds = appearance.type === "url" ? appearance.cacheSeconds ?? 0 : 600;
+  const request = useMemo(() => ({ key, seconds }), [key, seconds]);
+  const [result, setResult] = useState<{ request: typeof request; source: string }>();
 
   useEffect(() => () => {
     releaseImageUrl(activeUrl.current);
@@ -27,6 +29,7 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
   }, []);
 
   useEffect(() => {
+    const { key, seconds } = request;
     if (!key) return;
     let disposed = false;
     let retryTimer = 0;
@@ -46,7 +49,7 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
         if (disposed) { releaseImageUrl(url); return false; }
         const previous = activeUrl.current;
         activeUrl.current = url;
-        setSource(url);
+        setResult({ request, source: url });
         releaseImageUrl(previous);
         return true;
       } catch { releaseImageUrl(url); return false; }
@@ -56,13 +59,7 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
       try {
         const response = await (await caches.open(CACHE_NAME)).match(key);
         if (response) return { key, blob: await response.blob(), fetchedAt: Number(response.headers.get("X-Background-Saved-At")) || 0, stale: response.headers.get("X-Background-Stale") === "1" };
-        // Legacy entries have no age and are fallback-only.
-        const names = await caches.keys();
-        for (const name of LEGACY_CACHES) {
-          if (!names.includes(name)) continue;
-          const old = await (await caches.open(name)).match(key);
-          if (old) return { key, blob: await old.blob(), fetchedAt: 0, stale: true };
-        }
+        // Older browser entries predate the server's dimension checks.
       } catch { /* Storage-disabled browsers still load from the server. */ }
       return undefined;
     };
@@ -82,7 +79,6 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
       const requestController = new AbortController();
       controller = requestController;
       let retryAfter = 2 + attempt * 3;
-      let shouldRetry = false;
       const timeout = window.setTimeout(() => requestController.abort(), 20_000);
       try {
         const response = await fetch(key + (failedVersion ? "&retry=1" : ""), {
@@ -106,13 +102,15 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
         // fallback. Retrying behind a visible image made it jump later.
       } catch {
         if (disposed) return;
-        const retained = fallback && await show(fallback.blob);
-        if (retained && fallback) await persist({ ...fallback, fetchedAt: Date.now(), stale: true });
-        shouldRetry = !retained && !activeUrl.current;
+        if (fallback && await show(fallback.blob)) {
+          await persist({ ...fallback, fetchedAt: Date.now(), stale: true });
+        } else if (!disposed) {
+          if (!activeUrl.current && attempt < 2) retryTimer = window.setTimeout(() => void refresh(attempt + 1), retryAfter * 1000);
+          else setResult({ request, source: activeUrl.current });
+        }
       } finally {
         window.clearTimeout(timeout);
       }
-      if (!disposed && shouldRetry && attempt < 2) retryTimer = window.setTimeout(() => void refresh(attempt + 1), retryAfter * 1000);
     };
     void stored().then(async (entry) => {
       if (disposed) return;
@@ -128,7 +126,7 @@ export function useLoginBackground(appearance: LoginAppearance, enteredAt?: numb
       controller?.abort();
       window.clearTimeout(retryTimer);
     };
-  }, [key, seconds, cacheCheckedAt]);
+  }, [request, cacheCheckedAt]);
 
-  return key ? source : "";
+  return { source: key ? result?.source ?? "" : "", loading: !!key && result?.request !== request };
 }

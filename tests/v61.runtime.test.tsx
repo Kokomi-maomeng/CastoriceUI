@@ -1,9 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "../lib/i18n";
 import { AccountsPage } from "../components/pages/AccountsPage";
 import { AuditPage } from "../components/pages/AuditPage";
-import { RecordHistoryControls } from "../components/ui/RecordHistory";
+import { RecordPager } from "../components/ui/RecordHistory";
 import { SettingsDialog } from "../components/settings/SettingsDialog";
 import { emptyDashboard } from "../lib/empty-dashboard";
 import { subscriptionLinks } from "../lib/subscription-links";
@@ -11,44 +11,113 @@ import { navigation } from "../lib/navigation";
 import * as api from "../lib/api";
 import type { Account } from "../lib/types";
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear(); });
 const english = (node: React.ReactNode) => { localStorage.setItem("castorice-language", "en"); return render(<I18nProvider>{node}</I18nProvider>); };
 const account = (id: number): Account => ({ id: `qa-${id}`, name: `QA ${id}`, email: "", status: "registered", configuredStatus: "active", expiryStatus: "notConfigured", coreEvidence: "unknown", protocols: ["AnyTLS"], usedBytes: 0, usageSource: "unmapped", quotaBytes: 0, expiresAt: "", onlineDevices: 0 });
 
-it.each([0, 1, 29, 30, 31])("uses identical threshold controls for %i records of every kind", (total) => {
+it.each([0, 1, 49, 50, 51])("uses a single counter and pager for %i records of every kind", (total) => {
   for (const kind of ["accounts", "alerts", "audit"] as const) {
-    english(<RecordHistoryControls kind={kind} expanded={false} loading={false} total={total} page={1} totalPages={1} onExpandedChange={vi.fn()} />);
+    english(<RecordPager label={kind} total={total} page={1} totalPages={Math.max(1, Math.ceil(total / 50))} onPageChange={vi.fn()} />);
     expect(screen.getByText(`${total} total records`)).toBeTruthy();
-    expect(Boolean(screen.queryByText("Showing the latest 30 by default"))).toBe(total >= 30);
-    expect(screen.queryAllByRole("button").length).toBe(total >= 30 ? 1 : 0);
+    expect(screen.getByRole("button", { name: "Previous page" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveProperty("disabled", total <= 50);
     cleanup();
   }
 });
 
-it("paginates accounts, collapses to the first 30 and resets after filtering", async () => {
+it.each([
+  { page: 2, totalPages: 3, slots: ["1", "2", "3"] },
+  { page: 5, totalPages: 5, slots: ["1", "2", "3", "4", "5"] },
+  { page: 1, totalPages: 6, slots: ["1", "2", "…", "5", "6"] },
+  { page: 1, totalPages: 10, slots: ["1", "2", "…", "9", "10"] },
+  { page: 6, totalPages: 10, slots: ["1", "…", "6", "…", "10"] },
+  { page: 10, totalPages: 10, slots: ["1", "2", "…", "9", "10"] },
+])("shows only the needed page slots at page $page of $totalPages", ({ page, totalPages, slots }) => {
+  const { container } = english(<RecordPager label="records" total={totalPages * 50} page={page} totalPages={totalPages} onPageChange={vi.fn()} />);
+  const pages = container.querySelector(".record-pager__pages")!;
+  expect(Array.from(pages.children, (slot) => slot.textContent)).toEqual(slots);
+  expect(pages.querySelector('[aria-current="page"]')?.textContent).toBe(String(page));
+});
+
+it("follows scroll direction regardless of whether the pager is expanded", () => {
+  let notify: (entries: Array<{ isIntersecting: boolean }>) => void = () => {};
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(callback: typeof notify) { notify = callback; }
+    observe() {}
+    disconnect() {}
+  });
+  const scrollTo = vi.spyOn(window, "scrollTo").mockImplementation(() => {});
+  const preferences = { matches: false };
+  vi.stubGlobal("matchMedia", () => preferences);
+  vi.stubGlobal("scrollY", 1000);
+  const scroll = (top: number) => {
+    vi.stubGlobal("scrollY", top);
+    fireEvent.scroll(window);
+  };
+  const dock = (isIntersecting: boolean) => act(() => notify([{ isIntersecting }]));
+  const backToTop = () => screen.queryByRole("button", { name: "Back to top" });
+  english(<section className="record-page"><h1>Records</h1><RecordPager label="records" total={155} page={2} totalPages={4} onPageChange={vi.fn()} /></section>);
+  dock(false);
+  expect(backToTop()).toBeNull();
+  scroll(999);
+  expect(backToTop()).toBeTruthy();
+  dock(true);
+  expect(backToTop()).toBeTruthy();
+  scroll(1000);
+  expect(backToTop()).toBeNull();
+  scroll(999);
+  expect(backToTop()).toBeTruthy();
+  const count = screen.getByText("Page 2 of 4").parentElement;
+  expect(count?.getAttribute("aria-hidden")).toBe("true");
+  fireEvent.click(backToTop()!);
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "smooth" });
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Records" }));
+  preferences.matches = true;
+  fireEvent.click(backToTop()!);
+  expect(scrollTo).toHaveBeenLastCalledWith({ top: 0, behavior: "instant" });
+  scroll(1000);
+  expect(backToTop()).toBeNull();
+  expect(count?.getAttribute("aria-hidden")).toBe("false");
+  scroll(999);
+  expect(backToTop()).toBeTruthy();
+  dock(false);
+  expect(backToTop()).toBeTruthy();
+  scroll(0);
+  expect(backToTop()).toBeNull();
+});
+
+it("allows returning to the top when a single page of records can scroll", () => {
+  vi.stubGlobal("scrollY", 800);
+  english(<RecordPager label="records" total={45} page={1} totalPages={1} onPageChange={vi.fn()} />);
+  vi.stubGlobal("scrollY", 799);
+  fireEvent.scroll(window);
+  expect(screen.getByRole("button", { name: "Back to top" })).toBeTruthy();
+  vi.stubGlobal("scrollY", 800);
+  fireEvent.scroll(window);
+  expect(screen.queryByRole("button", { name: "Back to top" })).toBeNull();
+});
+
+it("paginates accounts and resets after filtering", async () => {
   english(<AccountsPage accounts={Array.from({ length: 121 }, (_, index) => account(index))} unattributedBytes={12.5e9} onConfigure={vi.fn()} />);
   const pinned = document.querySelector(".accounts-table tbody tr:first-child")!;
   expect(pinned.textContent).toContain("Unattributed12.5 GB");
   expect(pinned.querySelector("button, a, [tabindex]")).toBeNull();
-  expect(document.querySelectorAll(".accounts-table tbody tr")).toHaveLength(31);
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
   expect(document.querySelectorAll(".accounts-table tbody tr")).toHaveLength(51);
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(screen.getByText("QA 50")).toBeTruthy();
   expect(document.querySelector(".accounts-table tbody tr:first-child")).toBe(pinned);
-  fireEvent.click(screen.getByRole("button", { name: "Collapse to latest 30" }));
+  fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
   expect(screen.getByText("QA 0")).toBeTruthy();
-  expect(document.querySelectorAll(".accounts-table tbody tr")).toHaveLength(31);
+  expect(document.querySelectorAll(".accounts-table tbody tr")).toHaveLength(51);
   fireEvent.click(screen.getByRole("button", { name: "Search and sort accounts" }));
   fireEvent.change(await screen.findByRole("textbox", { name: "Search accounts" }), { target: { value: "　ＱＡ １２０ " } });
   expect(screen.getByText("1 total records")).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Show all records" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Next page" })).toHaveProperty("disabled", true);
   expect(document.querySelector(".accounts-table tbody tr:first-child")).toBe(pinned);
 });
 
-it("keeps expansion while filter round trips return to page one", async () => {
+it("returns to page one after a filter round trip", async () => {
   english(<AccountsPage accounts={Array.from({ length: 121 }, (_, index) => account(index))} onConfigure={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(screen.getByText("QA 50")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Search and sort accounts" }));
@@ -64,7 +133,6 @@ it("keeps expansion while filter round trips return to page one", async () => {
 it("retains a clamped account page when polling removes and later restores records", () => {
   const accounts = Array.from({ length: 121 }, (_, index) => account(index));
   const { rerender } = english(<AccountsPage accounts={accounts} onConfigure={vi.fn()} />);
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   expect(screen.getByText("QA 100")).toBeTruthy();

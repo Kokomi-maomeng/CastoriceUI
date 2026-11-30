@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { materialSymbols } from "../../lib/material-symbols";
 
 interface IconProps {
   name: string;
@@ -8,16 +9,17 @@ interface IconProps {
 }
 
 export function Icon({ name, size = 22, filled = false, className }: IconProps) {
+  const [outline, solid] = Object.hasOwn(materialSymbols, name) ? materialSymbols[name] : materialSymbols.help;
   return (
     <span
       aria-hidden="true"
       className={clsx("material-symbols-rounded", className)}
-      style={{
-        fontSize: size,
-        fontVariationSettings: `'FILL' ${filled ? 1 : 0}, 'wght' 450, 'GRAD' 0, 'opsz' ${size}`,
-      }}
+      data-symbol={name}
+      style={{ fontSize: size }}
     >
-      {name}
+      <svg viewBox="0 -960 960 960" width="1em" height="1em" fill="currentColor" focusable="false">
+        <path d={filled ? solid ?? outline : outline} />
+      </svg>
     </span>
   );
 }

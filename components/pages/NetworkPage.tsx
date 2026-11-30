@@ -19,6 +19,7 @@ import { NetworkHistory } from "./NetworkHistory";
 import { NetworkProbeDialog } from "../network/NetworkProbeDialog";
 import { NetworkHelp } from "../network/NetworkHelp";
 import { networkQuality, qualityLabels } from "../../lib/network-quality";
+import { copyText } from "../../lib/clipboard";
 
 export function NetworkPage({
   targets: initialTargets,
@@ -29,6 +30,9 @@ export function NetworkPage({
   alertIntegration,
   alerts = [],
   networkAlertCount,
+  networkAlertTotal,
+  acknowledgedActiveNetworkAlerts,
+  collectionUnavailable,
   onOpenAlerts,
   onAcknowledgeAll,
   onCustomize,
@@ -41,12 +45,15 @@ export function NetworkPage({
   alertIntegration?: IntegrationStatus;
   alerts?: AlertItem[];
   networkAlertCount?: number;
+  networkAlertTotal?: number;
+  acknowledgedActiveNetworkAlerts?: number;
+  collectionUnavailable?: boolean;
   onOpenAlerts?: () => void;
   onAcknowledgeAll?: () => Promise<void>;
   onCustomize?: () => void;
 }) {
   const { t } = useI18n();
-  const targets = useNetworkTargets(initialTargets);
+  const { targets, unavailable } = useNetworkTargets(initialTargets);
   const [version, setVersion] = useState<"all" | 4 | 6>("all");
   const [editorOpen, setEditorOpen] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
@@ -138,7 +145,9 @@ export function NetworkPage({
           }
         />
       </div>
-      <NetworkAlerts integration={alertIntegration} alerts={alerts} pendingCount={networkAlertCount} onOpen={onOpenAlerts} onAcknowledgeAll={onAcknowledgeAll} onToast={onToast} />
+      <NetworkAlerts integration={alertIntegration} alerts={alerts} pendingCount={networkAlertCount} total={networkAlertTotal}
+        activeAcknowledged={acknowledgedActiveNetworkAlerts} observation={probeObservation(targets, integration, Boolean(collectionUnavailable || unavailable))}
+        onOpen={onOpenAlerts} onAcknowledgeAll={onAcknowledgeAll} onToast={onToast} />
       <section className="network-targets-section">
         <div className="network-targets-heading">
           <h2>{t("目标节点", "Targets")}</h2>
@@ -171,7 +180,7 @@ export function NetworkPage({
         </div>
         <AnimatedRecords itemCount={filtered.length} transitionKey={`${version}:${filtered.map((target) => target.id).join("|")}`}><div className="network-target-grid" data-columns={filtered.length <= 1 ? 1 : 2}>
           {columns.filter((column) => column.length > 0).map((column, index) => <div className="network-target-column" key={index}>
-            {column.map((target) => <NetworkTargetCard key={target.id} target={target} expanded={!collapsed.has(target.id)} onToggle={() => toggleTarget(target.id)} />)}
+            {column.map((target) => <NetworkTargetCard key={target.id} target={target} expanded={!collapsed.has(target.id)} onToggle={() => toggleTarget(target.id)} onToast={onToast} />)}
           </div>)}
         </div></AnimatedRecords>
       </section>
@@ -180,15 +189,16 @@ export function NetworkPage({
   );
 }
 
-function NetworkTargetCard({ target, expanded, onToggle }: { target: NetworkTarget; expanded: boolean; onToggle: () => void }) {
+function NetworkTargetCard({ target, expanded, onToggle, onToast }: { target: NetworkTarget; expanded: boolean; onToggle: () => void; onToast: (message: string) => void }) {
   const { t } = useI18n();
   const detailsId = useId();
   const family = target.resolvedIpVersion ?? target.ipVersion;
+  const familyLabel = family === 0 ? t("自动解析", "Automatic") : `IPv${family}`;
   const latency = target.latency === null ? "—" : `${target.latency.toFixed(1)} ms`;
   return <Card variant="outlined" className="network-target-card">
     <button type="button" className="network-target-card__header" aria-expanded={expanded} aria-controls={detailsId} onClick={onToggle}>
       <span className="provider-mark" aria-hidden="true">{target.name.slice(0, 1)}</span>
-      <span className="network-target__identity"><strong title={target.name}>{target.name}</strong><span title={target.address}>{target.address} · {family === 0 ? t("自动解析", "Automatic") : `IPv${family}`}</span></span>
+      <span className="network-target__identity"><strong title={target.name}>{target.name}</strong><span>{expanded ? familyLabel : `${target.address} · ${familyLabel}`}</span></span>
       <Chip staticChip tone={target.status === "healthy" ? "success" : target.status === "down" ? "danger" : "warning"}>
         {target.status === "healthy" ? t("正常", "Healthy") : target.status === "degraded" ? t("波动", "Degraded") : target.status === "unavailable" ? t("探测不可用", "Probe unavailable") : t("不可达", "Down")}
       </Chip>
@@ -196,6 +206,13 @@ function NetworkTargetCard({ target, expanded, onToggle }: { target: NetworkTarg
     </button>
     <Collapse id={detailsId} expanded={expanded}>
       <div className="network-target-card__content">
+        <div className="network-target-address">
+          <div><small>{t("探测地址", "Probe address")}</small><code>{target.address}</code></div>
+          <Button variant="text" icon="content_copy" aria-label={t("复制探测地址", "Copy probe address")} onClick={() => {
+            void copyText(target.address).then(() => onToast(t("探测地址已复制", "Probe address copied")),
+              () => onToast(t("复制失败，可长按地址手动复制", "Unable to copy. Select the address to copy it manually")));
+          }} />
+        </div>
         <div className="network-target-card__metrics">
           <div className="network-measure"><span>{t("延迟", "Latency")}</span><b>{latency}</b></div>
           <div className="network-measure"><span>{t("抖动", "Jitter")}</span><b>{target.jitter === null ? "—" : `${target.jitter.toFixed(1)} ms`}</b></div>
@@ -233,14 +250,37 @@ function ProbeReadings({ target }: { target: NetworkTarget }) {
 
 const NETWORK_ALERT_LIMIT = 5;
 
-function NetworkAlerts({ integration, alerts, pendingCount, onOpen, onAcknowledgeAll, onToast }: { integration?: IntegrationStatus; alerts: AlertItem[]; pendingCount?: number; onOpen?: () => void; onAcknowledgeAll?: () => Promise<void>; onToast: (message: string) => void }) {
+function probeObservation(targets: NetworkTarget[], integration: IntegrationStatus | undefined, failed: boolean) {
+  if (integration?.enabled === false) return "disabled";
+  if (failed) return "unavailable";
+  if (!targets.length) return "no-targets";
+  const missing = targets.filter((target) => target.status === "unavailable" || target.measurementStatus === "unavailable");
+  if (missing.length === targets.length) return missing.every((target) => target.probeReason === "pending") ? "pending" : "unavailable";
+  if (missing.length || targets.some((target) => target.status !== "down" &&
+    (target.complete === false || target.latency === null || target.loss === null))) return "partial";
+  return "ready";
+}
+
+function NetworkAlerts({ integration, alerts, pendingCount, total, activeAcknowledged = 0, observation, onOpen, onAcknowledgeAll, onToast }: {
+  integration?: IntegrationStatus; alerts: AlertItem[]; pendingCount?: number; total?: number; activeAcknowledged?: number;
+  observation: ReturnType<typeof probeObservation>;
+  onOpen?: () => void; onAcknowledgeAll?: () => Promise<void>; onToast: (message: string) => void;
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const networkAlerts = alerts.filter((item) => item.id.startsWith("network-") && !item.acknowledged);
-  const count = busy ? 0 : pendingCount ?? networkAlerts.length;
+  const count = pendingCount ?? networkAlerts.length;
   const visible = count ? networkAlerts.slice(0, NETWORK_ALERT_LIMIT) : [];
   const showMore = count > NETWORK_ALERT_LIMIT && Boolean(onOpen);
   const liveKey = visible.map((item) => item.episodeId ?? item.id).join("|") + (showMore ? "|more" : "");
+  const observationNotes = {
+    disabled: t("网络探测已停用，可查看历史告警。", "Network probes are disabled. You can still view alert history."),
+    "no-targets": t("尚未配置探测目标，当前无法判断网络状态。", "Configure a probe target to determine network status."),
+    pending: t("正在等待首轮探测数据。", "Waiting for the first probe measurements."),
+    unavailable: t("当前探测数据不可用，暂时无法判断网络状态。", "Current probe data is unavailable, so network status is unknown."),
+    partial: t("部分目标缺少完整的探测数据。", "Some targets lack complete probe data."),
+    ready: "",
+  };
   const confirm = async () => {
     if (busy || !onAcknowledgeAll) return;
     setBusy(true);
@@ -249,13 +289,15 @@ function NetworkAlerts({ integration, alerts, pendingCount, onOpen, onAcknowledg
     finally { setBusy(false); }
   };
 
-  return <Card variant="outlined" className="network-alerts-card">
-    <div className="network-alerts-card__heading"><div className="network-alerts-card__title"><h2>{t("网络告警", "Network alerts")}</h2><Chip staticChip tone="info">{integration?.enabled === false ? t("已停用", "Disabled") : `${count} ${t("项提醒", "reminders")}`}</Chip></div><div className="network-alerts-card__actions">{onAcknowledgeAll ? <Button variant="text" compact icon="done_all" disabled={busy || !count} onClick={() => void confirm()}>{t("全部确认", "Acknowledge all")}</Button> : null}{onOpen ? <Button variant="text" icon="notifications" onClick={onOpen}>{t("告警中心", "Alert center")}</Button> : null}</div></div>
+  return <Card variant="outlined" className="network-alerts-card" aria-busy={busy}>
+    <div className="network-alerts-card__heading"><div className="network-alerts-card__title"><h2>{t("网络告警", "Network alerts")}</h2><Chip staticChip tone="info">{integration?.enabled === false ? t("规则已停用", "Rules disabled") : t(`${count} 项待处理`, `${count} pending`)}</Chip></div><div className="network-alerts-card__actions">{onAcknowledgeAll ? <Button variant="text" compact icon="done_all" disabled={busy || !count} onClick={() => void confirm()}>{busy ? t("正在确认…", "Acknowledging…") : t("确认网络告警", "Acknowledge network alerts")}</Button> : null}{onOpen ? <Button variant="text" icon="notifications" onClick={onOpen}>{t("告警中心", "Alert center")}</Button> : null}</div></div>
+    {observationNotes[observation] ? <p className="network-alerts-card__observation" role="status">{observationNotes[observation]}</p> : null}
+    {activeAcknowledged > 0 ? <p className="network-alerts-card__observation" role="status">{t(`仍有 ${activeAcknowledged} 项网络告警正在发生，记录已确认。`, `${activeAcknowledged} acknowledged network alerts remain active.`)}</p> : null}
 
     <AnimatedRecords itemCount={visible.length} transitionKey="network-alerts" liveKey={liveKey}>
       {count > 0 ? <div className="network-alerts-card__list" role="list">{visible.map((item) => <div role="listitem" key={item.episodeId ?? item.id} data-live-record={item.episodeId ?? item.id}><div className="network-alerts-card__message"><strong>{t(item.titleZh ?? item.title, item.titleEn ?? item.title)}</strong><span>{t(item.descriptionZh ?? item.description, item.descriptionEn ?? item.description)}</span></div><AlertTimes alert={item} /></div>)}</div> : null}
       {showMore ? <div className="network-alerts-card__more" data-live-record="more"><Button variant="text" compact icon="arrow_forward" onClick={onOpen}>{t("更多记录前往告警中心查看", "See more records in the alert center")}</Button></div> : null}
-      {!count ? <p className="network-alerts-card__empty" role="status" data-live-record="empty">{t("所有问题已确认，更多前往告警中心查看", "All issues acknowledged. See the alert center for more.")}</p> : null}
+      {!count ? <p className="network-alerts-card__empty" role="status" data-live-record="empty">{total === 0 ? t("暂无网络告警记录", "No network alert history yet") : t("当前无待处理网络告警", "No pending network alerts")}</p> : null}
     </AnimatedRecords>
   </Card>;
 }

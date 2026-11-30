@@ -20,7 +20,8 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .config import AppConfig
 from .dashboard import DashboardService, VISIBLE_PANEL_ORDER, ordered_visible_panels
-from .security import PublicFetchBusy, _image_mime, list_background_images, normalize_https_image_url, safe_background_image
+from .security import PublicFetchBusy, list_background_images, normalize_https_image_url, safe_background_image
+from .background_image import inspect_background_image
 from .background import BackgroundCache, BackgroundUnavailable, CACHE_SECONDS, DEFAULT_PROFILE, PROFILES, background_setting
 from .bounded_json import JsonLimitError, loads as load_json
 from .panel_brand import InvalidPanelIcon, panel_title, prepare_icon, public_icon, server_icon_files, upload_icon_data, valid_panel_title
@@ -165,11 +166,12 @@ class ApiHandler(BaseHTTPRequestHandler):
             with path.open("rb") as stream:
                 # An atomic refresh may replace this path between get() and
                 # open(). Describe the actual opened file, not older metadata.
-                mime = _image_mime(stream.read(16))
+                size = os.fstat(stream.fileno()).st_size
+                mime = inspect_background_image(stream, size)
                 stream.seek(0)
                 self.send_response(HTTPStatus.OK)
                 self.send_header("Content-Type", mime)
-                self.send_header("Content-Length", str(os.fstat(stream.fileno()).st_size))
+                self.send_header("Content-Length", str(size))
                 self.send_header("Cache-Control", "no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
@@ -448,7 +450,8 @@ class ApiHandler(BaseHTTPRequestHandler):
             active = self.app.storage.get_setting("panel_icon", {})
             directory = self.app.panel_icon_directory
             self.send_json(HTTPStatus.OK, {"files": server_icon_files(directory), "directory": str(directory),
-                "selectedFile": active.get("file", "") if isinstance(active, dict) else ""})
+                "selectedFile": active.get("file", "") if isinstance(active, dict) else "",
+                "uploadedFileName": active.get("uploadedFileName", "") if isinstance(active, dict) else ""})
         else:
             self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 
@@ -692,10 +695,24 @@ class ApiHandler(BaseHTTPRequestHandler):
         if path in {"/api/v2/alerts/ack-all", "/api/v2/network/alerts/ack-all"}:
             network_only = path == "/api/v2/network/alerts/ack-all"
             count = self.app.storage.acknowledge_all(network_only=network_only, source_ip=self.source_ip(), actor=str(session["username"]))
-            result = {"ok": True, "count": count}
-            if network_only:
-                result.update(summary=self.app.storage.alert_summary(), network=self.app.storage.network_alert_preview())
+            result = {"ok": True, "count": count, "summary": self.app.storage.alert_summary(),
+                      "network": self.app.storage.network_alert_preview()}
             self.send_json(HTTPStatus.OK, result)
+            return
+        if path == "/api/v2/alerts/ack-filtered":
+            if not self.require_json_content():
+                return
+            try:
+                payload = self.read_json()
+                if set(payload) - {"status", "severity", "start", "end"}:
+                    raise ValueError("Invalid alert filter field")
+                filters = {key: text(payload.get(key, ""), key) for key in ("status", "severity", "start", "end")}
+                count = self.app.storage.acknowledge_filtered(**filters, source_ip=self.source_ip(), actor=str(session["username"]))
+            except ValueError:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "invalid_alert_filter"})
+                return
+            self.send_json(HTTPStatus.OK, {"ok": True, "count": count, "summary": self.app.storage.alert_summary(),
+                                           "network": self.app.storage.network_alert_preview()})
             return
         if (path.startswith("/api/v1/alerts/") or path.startswith("/api/v2/alerts/")) and path.endswith("/ack"):
             alert_id = path.split("/")[-2]
@@ -703,7 +720,8 @@ class ApiHandler(BaseHTTPRequestHandler):
                 self.send_json(HTTPStatus.NOT_FOUND, {"error": "alert_not_found"})
                 return
             self.app.storage.add_audit("确认告警", "系统", f"告警 {alert_id} 已确认", self.source_ip(), actor=str(session["username"]))
-            self.send_json(HTTPStatus.OK, {"ok": True})
+            self.send_json(HTTPStatus.OK, {"ok": True, "summary": self.app.storage.alert_summary(),
+                                           "network": self.app.storage.network_alert_preview()})
             return
         self.send_json(HTTPStatus.NOT_FOUND, {"error": "not_found"})
 

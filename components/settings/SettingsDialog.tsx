@@ -374,8 +374,8 @@ export function SettingsDialog({
               {backgroundValue && !validBackgroundUrl(backgroundValue) ? <small role="alert">{t("请输入有效 HTTPS 地址，端口须为 1–65535；省略端口时使用 443", "Enter a valid HTTPS URL with port 1–65535, or omit the port for 443")}</small> : null}
               <small className="field-hint">
                 {t(
-                  "支持图片、重定向或图片链接 JSON，单张最大 30 MB。缓存到期后下次访问时更新；不缓存时每次访问请求新图，失败时回退到上一张。",
-                  "Supports images, redirects, or image-link JSON, up to 30 MB per image. Screen sizes have separate caches. The next visit after expiry refreshes the image; failures retain the last image.",
+                  "支持图片、重定向或图片链接 JSON。使用静态 PNG、JPEG 或 WebP，单张最大 30 MB，各边不超过 4096 像素且总像素不超过 1200 万。缓存到期后下次访问时更新，失败时沿用上一张。",
+                  "Accepts images, redirects, or image-link JSON. Use static PNG, JPEG, or WebP up to 30 MB, 4096 pixels per side, and 12 megapixels. The next visit after expiry refreshes the image. Failures retain the last image.",
                 )}
               </small>
             </label>

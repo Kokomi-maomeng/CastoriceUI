@@ -755,12 +755,17 @@ class Storage:
         with self.connect() as connection:
             connection.execute("BEGIN")
             where = f"acknowledged_at IS NULL AND {NETWORK_ALERT_SQL}"
-            count = int(connection.execute(f"SELECT COUNT(*) FROM alert_history WHERE {where}").fetchone()[0])
+            counts = connection.execute(
+                f"""SELECT COUNT(*) AS total,
+                    COUNT(CASE WHEN acknowledged_at IS NULL THEN 1 END) AS pending,
+                    COUNT(CASE WHEN resolved_at IS NULL AND acknowledged_at IS NOT NULL THEN 1 END) AS activeAcknowledged
+                    FROM alert_history WHERE {NETWORK_ALERT_SQL}"""
+            ).fetchone()
             rows = connection.execute(f"SELECT * FROM alert_history WHERE {where} ORDER BY started_at DESC,episode_id DESC LIMIT 10").fetchall()
-        return {"items": [self.alert_payload(row) for row in rows], "pending": count}
+        return {"items": [self.alert_payload(row) for row in rows], **dict(counts)}
 
-    def alert_page(self, page: int = 1, page_size: int = 30, pending: bool = False, status: str = "", severity: str = "", start: str = "", end: str = "") -> dict[str, Any]:
-        page_size = max(1, min(int(page_size), 100))
+    @staticmethod
+    def _alert_filter(pending: bool, status: str, severity: str, start: str, end: str) -> tuple[str, list[Any]]:
         if status not in {"", "pending", "all", "active", "recovered"} or severity not in {"", "critical", "warning", "info"}:
             raise ValueError("Invalid alert filter")
         clauses, parameters = [], []
@@ -769,7 +774,9 @@ class Storage:
         if status == "active":
             clauses.append("resolved_at IS NULL")
         elif status == "recovered":
-            clauses.append("resolved_at IS NOT NULL AND acknowledged_at IS NULL")
+            clauses.append("resolved_at IS NOT NULL")
+            if not pending:
+                clauses.append("acknowledged_at IS NULL")
         if severity:
             clauses.append("alert_level(payload_json)=?"); parameters.append(severity)
         boundaries = []
@@ -784,7 +791,26 @@ class Storage:
             parameters.append(date.astimezone(timezone.utc).isoformat())
         if all(boundaries) and boundaries[0] >= boundaries[1]:
             raise ValueError("Invalid alert date range")
-        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        return (" WHERE " + " AND ".join(clauses) if clauses else ""), parameters
+
+    def acknowledge_filtered(self, *, status: str, severity: str, start: str, end: str,
+                             source_ip: str, actor: str) -> int:
+        if status not in {"", "active", "recovered"} or not any((status, severity, start, end)):
+            raise ValueError("At least one alert filter is required")
+        where, parameters = self._alert_filter(True, status, severity, start, end)
+        now = utc_now()
+        with self.lock, self.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            connection.execute(f"""UPDATE alert_state SET acknowledged_at=? WHERE acknowledged_at IS NULL
+                                    AND episode_id IN (SELECT episode_id FROM alert_history{where})""", [now, *parameters])
+            cursor = connection.execute(f"UPDATE alert_history SET acknowledged_at=?{where}", [now, *parameters])
+            if cursor.rowcount:
+                self._insert_audit(connection, "确认筛选告警", "系统", f"已确认 {cursor.rowcount} 条筛选告警", source_ip, actor)
+        return cursor.rowcount
+
+    def alert_page(self, page: int = 1, page_size: int = 30, pending: bool = False, status: str = "", severity: str = "", start: str = "", end: str = "") -> dict[str, Any]:
+        page_size = max(1, min(int(page_size), 100))
+        where, parameters = self._alert_filter(pending, status, severity, start, end)
         with self.connect() as connection:
             connection.execute("BEGIN")
             total = int(connection.execute(f"SELECT COUNT(*) FROM alert_history{where}", parameters).fetchone()[0])
@@ -792,7 +818,12 @@ class Storage:
             page = min(max(1, int(page)), total_pages)
             rows = connection.execute(f"SELECT * FROM alert_history{where} ORDER BY started_at DESC, episode_id DESC LIMIT ? OFFSET ?", (*parameters, page_size, (page - 1) * page_size)).fetchall()
             summary = self.pending_summary(connection)
-        return {"items": [self.alert_payload(row) for row in rows], "total": total, "page": page, "pageSize": page_size, "totalPages": total_pages, "summary": summary}
+            pending_where, pending_parameters = self._alert_filter(True, status, severity, start, end)
+            matching_pending = total if pending or status == "recovered" else int(connection.execute(
+                f"SELECT COUNT(*) FROM alert_history{pending_where}", pending_parameters
+            ).fetchone()[0])
+        return {"items": [self.alert_payload(row) for row in rows], "total": total, "page": page,
+                "pageSize": page_size, "totalPages": total_pages, "summary": summary, "matchingPending": matching_pending}
 
     @staticmethod
     def _prune_monitoring(connection: sqlite3.Connection, captured: int) -> None:

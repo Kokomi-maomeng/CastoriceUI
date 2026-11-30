@@ -244,7 +244,7 @@ class NetworkSamplingTests(unittest.TestCase):
         self.assertEqual(updated["pending"], 210)
         self.assertNotIn(recovered["episodeId"], [item["episodeId"] for item in updated["items"]])
         self.storage.acknowledge_all()
-        self.assertEqual(self.storage.network_alert_preview(), {"pending": 0, "items": []})
+        self.assertEqual(self.storage.network_alert_preview(), {"pending": 0, "items": [], "total": 211, "activeAcknowledged": 1})
 
 
 if __name__ == "__main__":

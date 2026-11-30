@@ -124,6 +124,9 @@ def main() -> None:
         assert not Path("/etc/systemd/system/castoriceui-backend.service").exists()
         module.command = real_command
         accepted = module.install(args.archive, config_path)
+        sample_background = Path(config["login_background_directory"]) / "violet-gradient.png"
+        bundled_background = release / "server/castoriceui/assets/violet-gradient.png"
+        assert sample_background.read_bytes() == bundled_background.read_bytes()
         for user in ("nobody", "castoriceui"):
             for candidate in (
                 "/opt/castoriceui/current/server/castoriceui/protocol_probe.py",
@@ -273,6 +276,7 @@ def main() -> None:
         assert late_writes[0]
         assert call("POST", "/api/v2/auth/login", {"username": "qa-admin", "password": "Synthetic-Late-456!"})[0] == 200
         assert call("POST", "/api/v2/auth/change-password", {"currentPassword": "Synthetic-Late-456!", "newPassword": "Synthetic-Password-123!"})[0] == 200
+        sample_background.unlink()
         # A real competing installer must stop before entering a transaction.
         installer_args = ['python3', str(release / 'deploy/install_release.py'), '--archive', str(args.archive), '--config', str(config_path)]
         # Pause the actual installer after its links have switched. Merely
@@ -328,6 +332,8 @@ module.main()
         accepted["archiveSha256"] = archive_sha
         assert (Path('/etc/systemd/system') / (core_name + '.service.d') / '90-castoriceui-lifecycle.conf').is_file()
         assert Path('/etc/systemd/system/qa-hy2.service.d/90-castoriceui-lifecycle.conf').is_file()
+    gallery = Path(json.loads(config_path.read_text())["login_background_directory"])
+    assert not (gallery / "violet-gradient.png").exists()
     with sqlite3.connect("file:/var/lib/castoriceui/state.db?mode=ro", uri=True) as database:
         assert database.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     run("nginx", "-t")

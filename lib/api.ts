@@ -129,7 +129,7 @@ export function fetchAudits(options: { page: number; pageSize: 30 | 50; search?:
   return request<AuditPageResponse>("/api/v2/audits/search", { method: "POST", body: JSON.stringify(filters), signal }, true);
 }
 
-export function fetchAlerts(options: { page: number; pageSize: 30 | 50; filter: "pending" | "all" | "active" | "recovered"; status?: "" | "active" | "recovered"; severity?: "" | "critical" | "warning" | "info"; start?: string; end?: string; signal?: AbortSignal }) {
+export function fetchAlerts(options: import("./types").AlertFilters & { page: number; pageSize: 30 | 50; filter: "pending" | "all" | "active" | "recovered"; signal?: AbortSignal }) {
   const query = new URLSearchParams({ page: String(options.page), pageSize: String(options.pageSize), filter: options.filter });
   for (const key of ["status", "severity", "start", "end"] as const) if (options[key]) query.set(key, options[key]);
   return request<AlertPageResponse>(`/api/v2/alerts?${query}`, { signal: options.signal });
@@ -144,15 +144,22 @@ export function updateTrafficLimit(settings: Pick<TrafficQuotaSettings, "bytes">
 }
 
 export function acknowledgeAlert(id: string) {
-  return request<{ ok: boolean }>(`/api/v2/alerts/${encodeURIComponent(id)}/ack`, { method: "POST" }, true);
+  return request<AlertWriteResult>(`/api/v2/alerts/${encodeURIComponent(id)}/ack`, { method: "POST" }, true);
 }
 
 export function acknowledgeAllAlerts() {
-  return request<{ ok: boolean; count: number }>("/api/v2/alerts/ack-all", { method: "POST" }, true);
+  return request<AlertWriteResult & { count: number }>("/api/v2/alerts/ack-all", { method: "POST" }, true);
+}
+
+type BulkAlertResult = { ok: boolean; count: number; summary: import("./types").AlertSummary; network: import("./types").NetworkAlertPreview };
+type AlertWriteResult = { ok: boolean } & Partial<Pick<BulkAlertResult, "summary" | "network">>;
+
+export function acknowledgeFilteredAlerts(filters: import("./types").AlertFilters) {
+  return request<BulkAlertResult>("/api/v2/alerts/ack-filtered", { method: "POST", body: JSON.stringify(filters) }, true);
 }
 
 export function acknowledgeNetworkAlerts() {
-  return request<{ ok: boolean; count: number; summary: import("./types").AlertSummary; network: { items: import("./types").AlertItem[]; pending: number } }>("/api/v2/network/alerts/ack-all", { method: "POST" }, true);
+  return request<BulkAlertResult>("/api/v2/network/alerts/ack-all", { method: "POST" }, true);
 }
 
 export function configureIntegration(id: string, enabled: boolean, values: Record<string, string>) {
@@ -182,7 +189,7 @@ export function updateLoginBackground(settings: LoginBackgroundSettings) {
 }
 
 export function fetchPanelIconOptions(signal?: AbortSignal) {
-  return request<{ files: string[]; directory: string; selectedFile: string }>("/api/v2/settings/panel-icon-options", { signal });
+  return request<{ files: string[]; directory: string; selectedFile: string; uploadedFileName?: string }>("/api/v2/settings/panel-icon-options", { signal });
 }
 
 export function updatePanelIcon(settings: PanelIconInput) {

@@ -26,24 +26,17 @@ it("shows meaningful times inline without record disclosures or generic source a
   expect(details.textContent).not.toMatch(/journalctl|state\.db|episode_id|monitoring_samples|alert_history/);
 });
 
-it("toggles 30 and 50 pending rows immediately without another request and restores the cached first page", async () => {
+it("shows 50 pending rows and restores the cached first page when navigating back", async () => {
   const fetch = vi.spyOn(api, "fetchAlerts").mockImplementation(async (options) => page(options.page));
   english(<AlertsPage {...props()} />);
   await screen.findByText("Alert 1-0");
-  expect(document.querySelectorAll(".alert-row")).toHaveLength(30);
-  const initialCalls = fetch.mock.calls.length;
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
   expect(document.querySelectorAll(".alert-row")).toHaveLength(50);
-  expect(fetch).toHaveBeenCalledTimes(initialCalls);
-  fireEvent.click(screen.getByRole("button", { name: "Collapse to latest 30" }));
-  expect(document.querySelectorAll(".alert-row")).toHaveLength(30);
-  expect(fetch).toHaveBeenCalledTimes(initialCalls);
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
-  fireEvent.click(screen.getByRole("button", { name: "2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await screen.findByText("Alert 2-0");
-  fireEvent.click(screen.getByRole("button", { name: "Collapse to latest 30" }));
+  fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
   expect(screen.getByText("Alert 1-0")).toBeTruthy();
-  expect(document.querySelectorAll(".alert-row")).toHaveLength(30);
+  expect(document.querySelectorAll(".alert-row")).toHaveLength(50);
+  expect(fetch.mock.calls.every(([options]) => options.pageSize === 50)).toBe(true);
   expect(screen.queryByRole("button", { name: "View evidence" })).toBeNull();
   expect(screen.queryByText("Monitor evidence")).toBeNull();
 });
@@ -73,15 +66,12 @@ it("combines date, one status and one severity and synchronizes the summary butt
   expect(within(within(reopened).getByRole("group", { name: "Alert severity" })).getByRole("button", { name: "Warning" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-it("uses the same local 30/50 toggle for audits", async () => {
+it("loads a full first audit page directly", async () => {
   const fetch = vi.spyOn(api, "fetchAudits").mockResolvedValue({ ...page(), items: Array.from({ length: 50 }, (_, i) => ({ id: String(i), time: "2026-10-15T00:00:00Z", action: `Action ${i}`, category: "系统" as const, actor: "QA", ip: "192.0.2.1", result: "成功" as const, detail: "Synthetic" })) });
   english(<AuditPage />);
   await screen.findByText("Action 0");
-  expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
-  fireEvent.click(screen.getByRole("button", { name: "Show all logs" }));
   expect(document.querySelectorAll("tbody tr")).toHaveLength(50);
-  fireEvent.click(screen.getByRole("button", { name: "Collapse to latest 30" }));
-  expect(document.querySelectorAll("tbody tr")).toHaveLength(30);
+  expect(screen.getByRole("navigation", { name: "Audit center pagination" }).textContent).toContain("120 total records");
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 

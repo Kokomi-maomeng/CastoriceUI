@@ -8,14 +8,18 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass
 import hashlib
+from io import BytesIO
 import json
 import math
+import os
 from pathlib import Path
 import re
+import tempfile
 import threading
 import time
 
-from .security import fetch_https_image_api, normalize_https_image_url, _image_mime
+from .background_image import inspect_background_image
+from .security import fetch_https_image_api, normalize_https_image_url
 
 CACHE_SECONDS = (0, 2, 5, 10, 30, 60, 120, 300, 600)
 MAX_IMAGE_BYTES = 30_000_000  # Decimal MB, consistent with the settings UI.
@@ -26,6 +30,34 @@ PROFILES = {
     "landscape-2560": (2560, 1440), "landscape-3840": (3840, 2160),
 }
 DEFAULT_PROFILE = "landscape-1920"
+SAMPLE_BACKGROUND = Path(__file__).with_name("assets") / "violet-gradient.png"
+
+
+def seed_sample_background(directory: str | Path) -> None:
+    """Offer the bundled image once in each configured gallery."""
+    gallery = Path(directory)
+    marker = gallery / ".violet-gradient-seeded"
+    if not gallery.is_dir() or os.path.lexists(marker):
+        return
+    target = gallery / SAMPLE_BACKGROUND.name
+    if not os.path.lexists(target):
+        image = SAMPLE_BACKGROUND.read_bytes()
+        descriptor, temporary = tempfile.mkstemp(prefix=".sample-background-", dir=gallery)
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                output.write(image)
+                output.flush()
+                os.fsync(output.fileno())
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                pass  # The gallery may have been updated while the sample was being copied.
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    try:
+        marker.touch(mode=0o600, exist_ok=False)
+    except FileExistsError:
+        pass
 
 
 def background_setting(value: object) -> dict:
@@ -103,10 +135,11 @@ class BackgroundCache:
             try:
                 info = json.loads(meta.read_text(encoding="utf-8"))
                 fetched = float(info["fetchedAt"])
-                if not math.isfinite(fetched) or fetched > time.time() + 5 or not 0 < path.stat().st_size <= MAX_IMAGE_BYTES:
+                size = path.stat().st_size
+                if not math.isfinite(fetched) or fetched > time.time() + 5 or not 0 < size <= MAX_IMAGE_BYTES:
                     continue
                 with path.open("rb") as stream:
-                    mime = _image_mime(stream.read(16))
+                    mime = inspect_background_image(stream, size)
                 self.entries[profile] = CachedImage(path, mime, fetched)
             except (OSError, ValueError, KeyError, TypeError):
                 continue
@@ -157,7 +190,7 @@ class BackgroundCache:
             width, height = PROFILES[profile]
             target = normalized.replace("{width}", str(width)).replace("{height}", str(height))
             body, mime, _ = fetch_https_image_api(target, allowed_hosts, max_bytes=MAX_IMAGE_BYTES, viewport=(width, height))
-            if not 0 < len(body) <= MAX_IMAGE_BYTES or _image_mime(body) != mime:
+            if not 0 < len(body) <= MAX_IMAGE_BYTES or inspect_background_image(BytesIO(body), len(body)) != mime:
                 raise ValueError("Invalid image body")
             path = self.directory / f"{namespace}-{profile}.image"
             temporary = path.with_suffix(".tmp")

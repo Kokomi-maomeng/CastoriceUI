@@ -94,6 +94,21 @@ def run(engine, timezone, browser):
         page.locator(".md-dialog-layer").wait_for(state="detached")
         assert page.locator("#root").evaluate("element=>!element.inert"), "background remained inert after closing"
 
+    def open_at_scroll_baseline(trigger):
+        trigger.evaluate("element => element.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'})")
+        settled()
+        point = trigger.evaluate("""element => {
+          const box = element.getBoundingClientRect();
+          const x = box.left + box.width / 2, y = box.top + box.height / 2;
+          return {x, y, clear: element.contains(document.elementFromPoint(x, y))};
+        }""")
+        assert point["clear"], "dialog trigger is obstructed after scrolling"
+        before = geometry()
+        # Send the pointer at the measured position so opening the dialog is
+        # tested independently of locator.click() scrolling the document again.
+        page.mouse.click(point["x"], point["y"])
+        return before
+
     cases = 0
     for width, height in ((1440, 1000), (390, 844), (320, 700)):
         page.set_viewport_size({"width": width, "height": height})
@@ -147,8 +162,7 @@ def run(engine, timezone, browser):
         # every width, retaining the original 75 cases per timezone.
         open_page("accounts")
         trigger = page.get_by_role("button", name="View QA account subscriptions", exact=True)
-        trigger.scroll_into_view_if_needed(); settled()
-        before = geometry(); trigger.click()
+        before = open_at_scroll_baseline(trigger)
         page.locator(".qr-surface svg").wait_for(state="visible"); settled()
         stable(before)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
@@ -160,10 +174,7 @@ def run(engine, timezone, browser):
         assert padding[0] == padding[1] and padding[1] >= 16
         for index in range(page.locator(".setup-panel button").count()):
             button = page.locator(".setup-panel button").nth(index)
-            button.scroll_into_view_if_needed()
-            page.wait_for_timeout(120)
-            before = geometry()
-            button.click()
+            before = open_at_scroll_baseline(button)
             page.locator(".md-dialog").wait_for()
             stable(before)
             page.get_by_role("button", name="Start", exact=True).click()
@@ -181,25 +192,24 @@ def run(engine, timezone, browser):
     assert page.locator(".snapshot-time time").evaluate("""clock => clock.textContent ===
         new Intl.DateTimeFormat('en',{hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(clock.dateTime))""")
     assert "Times are shown in your local time zone" not in page.locator("#main-content").inner_text()
-    page.get_by_role("button", name="Show all logs").click()
     page.locator(".audit-table tbody tr").nth(49).wait_for()
-    audit_controls = page.locator(".md-pagination").inner_text()
+    audit_controls = page.locator(".record-pager__count").inner_text()
     open_page("alerts")
-    page.locator(".alert-row").nth(29).wait_for()
+    page.locator(".alert-row").nth(49).wait_for()
     assert page.locator(".notification-badge").inner_text() == "99+"
     page.get_by_role("button", name="Acknowledge", exact=True).first.click()
     page.get_by_text("Synthetic alert 0", exact=True).wait_for(state="detached")
     assert not history[1]["acknowledged"], "acknowledging one episode confirmed another"
     page.get_by_role("button", name="All records", exact=True).click()
-    page.wait_for_function("document.querySelectorAll('.alert-row').length===30")
-    page.get_by_role("button", name="Show all records").click()
     page.locator(".alert-row").nth(49).wait_for()
-    expect(page.locator(".md-pagination")).to_have_text(audit_controls, use_inner_text=True)
+    expect(page.locator(".record-pager__count")).to_have_text(audit_controls, use_inner_text=True)
+    page.evaluate("() => scrollTo({top:document.body.scrollHeight,behavior:'instant'})")
+    expect(page.locator(".md-pagination")).to_have_attribute("data-docked", "true")
     page.get_by_role("textbox", name="Enter page number").fill("3")
     page.get_by_role("button", name="Go", exact=True).click()
     page.get_by_text("Synthetic alert 100", exact=True).wait_for()
-    page.get_by_role("button", name="Collapse to latest 30").click()
-    page.wait_for_function("document.querySelectorAll('.alert-row').length===30")
+    page.get_by_role("button", name="Previous page").click()
+    page.locator(".alert-row").nth(49).wait_for()
     with page.expect_response(lambda response: response.url.endswith("/api/v2/alerts/ack-all")) as confirmed:
         page.get_by_role("button", name="Acknowledge all", exact=True).click()
     assert confirmed.value.ok

@@ -42,25 +42,27 @@ it("does not paint the old no-cache image while waiting, then paints one decoded
   let finish!: (result: ReturnType<typeof response>) => void;
   fetchImage.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const { result } = renderHook(() => useLoginBackground(config));
-  await tick(); expect(result.current).toBe(""); expect(fetchImage).toHaveBeenCalledTimes(1);
+  await tick(); expect(result.current).toEqual({ source: "", loading: true }); expect(fetchImage).toHaveBeenCalledTimes(1);
   await act(async () => { finish(response()); });
-  expect(result.current).toMatch(/^blob:/);
-  const shown = result.current;
-  await tick(65_000); expect(result.current).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
+  expect(result.current.source).toMatch(/^blob:/);
+  expect(result.current.loading).toBe(false);
+  const shown = result.current.source;
+  await tick(65_000); expect(result.current.source).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
 });
 
 it("uses a valid two-second entry without requesting, and waits for new bytes after expiry", async () => {
   const config = appearance(2);
   entry = { blob: async () => blob(), headers: new Headers({ "X-Background-Saved-At": String(Date.now() - 500) }) };
   const first = renderHook(() => useLoginBackground(config));
-  await tick(); expect(first.result.current).toMatch(/^blob:/); expect(fetchImage).not.toHaveBeenCalled();
+  expect(first.result.current.loading).toBe(true);
+  await tick(); expect(first.result.current.source).toMatch(/^blob:/); expect(first.result.current.loading).toBe(false); expect(fetchImage).not.toHaveBeenCalled();
   first.unmount(); await tick(2000);
   let finish!: (result: ReturnType<typeof response>) => void;
   fetchImage.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
   const second = renderHook(() => useLoginBackground(config));
-  await tick(); expect(second.result.current).toBe("");
+  await tick(); expect(second.result.current).toEqual({ source: "", loading: true });
   await act(async () => { finish(response()); });
-  expect(second.result.current).toMatch(/^blob:/); expect(fetchImage).toHaveBeenCalledTimes(1);
+  expect(second.result.current.source).toMatch(/^blob:/); expect(fetchImage).toHaveBeenCalledTimes(1);
 });
 
 it("recovers when a cached image URL cannot be created in a stopped browser context", async () => {
@@ -69,7 +71,7 @@ it("recovers when a cached image URL cannot be created in a stopped browser cont
   vi.mocked(URL.createObjectURL).mockImplementationOnce(() => { throw new DOMException("Context is stopped", "InvalidStateError"); });
   const { result } = renderHook(() => useLoginBackground(config));
   await tick();
-  expect(result.current).toMatch(/^blob:/);
+  expect(result.current.source).toMatch(/^blob:/);
   expect(fetchImage).toHaveBeenCalledTimes(1);
 });
 
@@ -77,7 +79,7 @@ it("does not reject image decoding or cleanup when object URL disposal is unavai
   vi.mocked(URL.revokeObjectURL).mockImplementation(() => { throw new DOMException("Context is stopped", "InvalidStateError"); });
   const config = appearance();
   const { result, unmount } = renderHook(() => useLoginBackground(config));
-  await tick(); expect(result.current).toMatch(/^blob:/);
+  await tick(); expect(result.current.source).toMatch(/^blob:/);
   expect(() => unmount()).not.toThrow();
 });
 
@@ -85,8 +87,8 @@ it("keeps a server fallback fixed for the page and retries after its client TTL"
   const config = appearance(2);
   fetchImage.mockResolvedValue(response(30, true));
   const first = renderHook(() => useLoginBackground(config));
-  await tick(); const shown = first.result.current; expect(shown).toMatch(/^blob:/);
-  await tick(60_000); expect(first.result.current).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
+  await tick(); const shown = first.result.current.source; expect(shown).toMatch(/^blob:/);
+  await tick(60_000); expect(first.result.current.source).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
   first.unmount(); fetchImage.mockResolvedValue(response());
   renderHook(() => useLoginBackground(config)); await tick(); expect(fetchImage).toHaveBeenCalledTimes(2);
 });
@@ -96,14 +98,19 @@ it("falls back only after failure and does not start a later refresh behind that
   entry = { blob: async () => blob(), headers: new Headers() };
   fetchImage.mockRejectedValue(new Error("synthetic-offline"));
   const { result } = renderHook(() => useLoginBackground(config));
-  await tick(); expect(result.current).toMatch(/^blob:/);
+  await tick(); expect(result.current.source).toMatch(/^blob:/); expect(result.current.loading).toBe(false);
   await tick(60_000); expect(fetchImage).toHaveBeenCalledTimes(1);
 });
 
 it("retries a cold failure within a finite budget and aborts an obsolete request", async () => {
   const config = appearance(); fetchImage.mockRejectedValue(new Error("synthetic-offline"));
   const cold = renderHook(() => useLoginBackground(config));
-  await tick(60_000); expect(cold.result.current).toBe(""); expect(fetchImage).toHaveBeenCalledTimes(3);
+  await tick(2001);
+  expect(fetchImage).toHaveBeenCalledTimes(2);
+  expect(cold.result.current).toEqual({ source: "", loading: true });
+  await tick(5000);
+  expect(fetchImage).toHaveBeenCalledTimes(3);
+  expect(cold.result.current).toEqual({ source: "", loading: false });
   cold.unmount(); fetchImage.mockReset(); fetchImage.mockReturnValue(new Promise(() => {}));
   const pendingConfig = appearance();
   const pending = renderHook(() => useLoginBackground(pendingConfig)); await tick();
@@ -117,10 +124,11 @@ it("starts the client TTL after decoding finishes, without subtracting transfer 
   fetchImage.mockResolvedValue(response(1));
   const config = appearance(2);
   const { result } = renderHook(() => useLoginBackground(config));
-  await tick(5000); expect(result.current).toBe("");
+  await tick(5000); expect(result.current).toEqual({ source: "", loading: true });
   const completedAt = Date.now();
   await act(async () => { decoded(); });
-  expect(result.current).toMatch(/^blob:/);
+  expect(result.current.source).toMatch(/^blob:/);
+  expect(result.current.loading).toBe(false);
   expect(cachePut.mock.calls[0][1].headers.get("X-Background-Saved-At")).toBe(String(completedAt));
 });
 
@@ -128,11 +136,11 @@ it("keeps the document image when the viewport class changes after expiry", asyn
   vi.stubGlobal("innerWidth", 1920); vi.stubGlobal("innerHeight", 1080);
   const config = appearance(2);
   const { result } = renderHook(() => useLoginBackground(config));
-  await tick(); const shown = result.current;
+  await tick(); const shown = result.current.source;
   vi.stubGlobal("innerWidth", 390); vi.stubGlobal("innerHeight", 844);
   act(() => window.dispatchEvent(new Event("resize")));
   await tick(5000);
-  expect(result.current).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
+  expect(result.current.source).toBe(shown); expect(fetchImage).toHaveBeenCalledTimes(1);
 });
 
 it("uses a cache valid at page entry even when bootstrap takes longer than its TTL", async () => {
@@ -140,9 +148,10 @@ it("uses a cache valid at page entry even when bootstrap takes longer than its T
   entry = { blob: async () => blob(), headers: new Headers({ "X-Background-Saved-At": String(Date.now() - 500) }) };
   const initial: LoginAppearance = { type: "default", url: "", fit: "cover" };
   const hook = renderHook(({ settings }) => useLoginBackground(settings), { initialProps: { settings: initial } });
+  expect(hook.result.current).toEqual({ source: "", loading: false });
   await tick(5000);
   hook.rerender({ settings: config }); await tick();
-  expect(hook.result.current).toMatch(/^blob:/); expect(fetchImage).not.toHaveBeenCalled();
+  expect(hook.result.current.source).toMatch(/^blob:/); expect(fetchImage).not.toHaveBeenCalled();
 });
 
 it("gives a displayed fallback the same short cache without renewing it on hits", async () => {
@@ -151,7 +160,7 @@ it("gives a displayed fallback the same short cache without renewing it on hits"
   const savedAt = cachePut.mock.calls[0][1].headers.get("X-Background-Saved-At");
   await tick(500);
   const second = renderHook(() => useLoginBackground(config)); await tick();
-  expect(second.result.current).toMatch(/^blob:/); expect(fetchImage).toHaveBeenCalledTimes(1);
+  expect(second.result.current.source).toMatch(/^blob:/); expect(fetchImage).toHaveBeenCalledTimes(1);
   expect(cachePut).toHaveBeenCalledTimes(1); expect(cachePut.mock.calls[0][1].headers.get("X-Background-Saved-At")).toBe(savedAt);
   second.unmount(); await tick(1600);
   renderHook(() => useLoginBackground(config)); await tick(); expect(fetchImage).toHaveBeenCalledTimes(2);

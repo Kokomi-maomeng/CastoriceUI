@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 from browser_fixture import empty_dashboard
 from qa_browser import settled
-from qa_login import verify_arrival, verify_glass_slider_focus, verify_language_control, verify_light, verify_mobile_navigation_focus, verify_navigation_focus
+from qa_login import verify_arrival, verify_glass_slider_focus, verify_language_control, verify_light, verify_mobile_navigation_focus, verify_navigation_focus, wait_for_background_request
 
 sys.path.insert(0, str(Path(__file__).parent))
 from importlib.util import spec_from_file_location, module_from_spec
@@ -68,6 +68,14 @@ def run(engine, context):
     def deliver(route):
         route.fulfill(body=v50.image(state['requests']), content_type='image/png', headers={'Cache-Control': 'no-store', 'X-Background-Age': '30' if state['stale'] else '0', 'X-Background-Stale': '1' if state['stale'] else '0'})
 
+    def reload_waiting_for_background():
+        state['hold'] = True
+        state.pop('held', None)
+        page.reload(wait_until='domcontentloaded')
+        page.locator('.auth-input').first.wait_for()
+        wait_for_background_request(page, state, f'{engine} {phase}')
+        assert page.evaluate('window.__qaBackgrounds.length') == 0, (engine, phase, 'cached image flashed before response')
+
     context.route('**/api/v2/**', route_api)
     def policy(route):
         response = route.fetch(); route.fulfill(response=response, headers={**response.headers, 'Content-Security-Policy': "img-src 'self' data: blob:"})
@@ -84,12 +92,8 @@ def run(engine, context):
     # Probe storage independently: some WebKit temporary profiles lose Cache API
     # entries across navigation. That limitation must not weaken no-flash checks.
     page.evaluate("async()=>{await(await caches.open('castorice-v53-probe')).put('/qa-probe',new Response('persisted'))}")
-    state['hold'] = True; previous_count = state['requests']; state.pop('held', None)
-    page.reload(wait_until='domcontentloaded'); page.locator('.auth-card').wait_for()
-    page.wait_for_function("document.querySelector('.auth-input')")
-    page.wait_for_timeout(150)
-    assert state.get('held'), 'new no-cache visit did not request an image'
-    assert page.evaluate('window.__qaBackgrounds.length') == 0, 'expired image flashed before response'
+    previous_count = state['requests']
+    reload_waiting_for_background()
     persistent = page.evaluate("async()=>!!(await(await caches.open('castorice-v53-probe')).match('/qa-probe'))")
     deliver(state.pop('held')); state['hold'] = False
     page.wait_for_function("window.__qaBackgrounds.length===1")
@@ -101,13 +105,11 @@ def run(engine, context):
     page.evaluate("localStorage.setItem('qaBackgroundNow',String(Date.now()))")
     appearance['cacheSeconds'] = 2; appearance['revision'] = 'v53-two-seconds'
     page.reload(wait_until='networkidle'); page.wait_for_function('window.__qaBackgrounds.length===1')
-    page.wait_for_function("async()=>!!(await(await caches.open('castorice-login-background-v7')).match('/api/v2/auth/background?profile=landscape-1920&revision=v53-two-seconds'))")
+    page.wait_for_function("async()=>!!(await(await caches.open('castorice-login-background-v8')).match('/api/v2/auth/background?profile=landscape-1920&revision=v53-two-seconds'))")
     count = state['requests']; page.reload(wait_until='networkidle'); page.wait_for_function('window.__qaBackgrounds.length===1')
     assert state['requests'] == count + (0 if persistent else 1), (engine, persistent, count, state['requests'])
     page.evaluate("localStorage.setItem('qaBackgroundNow',String(Date.now()+2100))")
-    state['hold'] = True; state.pop('held', None)
-    page.reload(wait_until='domcontentloaded'); page.locator('.auth-card').wait_for(); page.wait_for_timeout(150)
-    assert state.get('held') and page.evaluate('window.__qaBackgrounds.length') == 0
+    reload_waiting_for_background()
     deliver(state.pop('held')); state['hold'] = False
     page.wait_for_function('window.__qaBackgrounds.length===1')
     count = state['requests']; page.wait_for_timeout(2400)
@@ -140,7 +142,7 @@ def run(engine, context):
     page.locator('.user-menu').wait_for()
     count = state['requests']
     page.reload(wait_until='networkidle'); page.locator('.user-menu').wait_for()
-    page.wait_for_function("async()=>!!(await(await caches.open('castorice-login-background-v7')).match('/api/v2/auth/background?profile=landscape-1920&revision=v53-two-seconds'))")
+    page.wait_for_function("async()=>!!(await(await caches.open('castorice-login-background-v8')).match('/api/v2/auth/background?profile=landscape-1920&revision=v53-two-seconds'))")
     assert state['requests'] == count + 1
     count = state['requests']; bootstraps = state['bootstrapRequests']
     page.evaluate("localStorage.setItem('qaBackgroundNow',String(Date.now()+5000))")

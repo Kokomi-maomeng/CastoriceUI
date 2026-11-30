@@ -7,7 +7,7 @@ CastoriceUI follows Material Design 3 principles without depending on a heavywei
 ## Foundations
 
 - **Typography:** locally packaged Roboto Variable with system CJK fallbacks.
-- **Icons:** locally packaged Material Symbols Rounded.
+- **Icons** Material Symbols Rounded render inline. To add symbols, generate the paths with `scripts/generate-material-symbols.py` using the tarball for `@material-symbols/svg-400@0.47.2`. The panel ships with the [Apache 2.0 notice](../public/licenses/material-symbols.txt).
 - **Color:** semantic CSS tokens for primary, secondary, tertiary, surfaces, outline, error, success, warning, info, and charts.
 - **Shape:** 8–32 px corner scale; containers use the larger end of the scale.
 - **Elevation:** restrained shadows for floating or emphasized surfaces; most hierarchy comes from tonal surfaces.

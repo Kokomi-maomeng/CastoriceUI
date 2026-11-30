@@ -25,23 +25,19 @@ it("keeps a recovered episode pending until manual confirmation and passes its e
   expect(fetch).toHaveBeenCalledWith(expect.objectContaining({ filter: "pending" }));
 });
 
-it("loads latest 30 then expanded pages of 50 using the audit controls, including jump and collapse", async () => {
+it("loads 50 records directly and navigates from the shared alert footer", async () => {
   const fetch = vi.spyOn(api, "fetchAlerts").mockImplementation(async (options) => ({ ...result(Array.from({ length: options.pageSize }, (_, index) => ({ ...alert, episodeId: `${options.page}-${index}`, title: `Episode ${options.page}-${index}` })), 231), page: options.page, pageSize: options.pageSize, totalPages: Math.ceil(231 / options.pageSize) }));
   english(<AlertsPage onAcknowledge={vi.fn()} onAcknowledgeAll={vi.fn()} onToast={vi.fn()} onConfigure={vi.fn()} />);
   await screen.findByText("Episode 1-0");
   fireEvent.click(screen.getByText("All records"));
   await waitFor(() => expect(fetch).toHaveBeenLastCalledWith(expect.objectContaining({ filter: "all", pageSize: 50, page: 1 })));
-  await screen.findByText("Showing the latest 30 by default");
-  expect(document.querySelectorAll(".alert-row")).toHaveLength(30);
-  fireEvent.click(screen.getByRole("button", { name: "Show all records" }));
   await waitFor(() => expect(document.querySelectorAll(".alert-row")).toHaveLength(50));
-  fireEvent.change(screen.getByRole("textbox", { name: "Enter page number" }), { target: { value: "5" } });
-  fireEvent.click(screen.getByRole("button", { name: /^Go$/ }));
-  await screen.findByText("Episode 5-0");
-  expect(fetch).toHaveBeenLastCalledWith(expect.objectContaining({ page: 5, pageSize: 50 }));
-  fireEvent.click(screen.getByRole("button", { name: "Collapse to latest 30" }));
-  await screen.findByText("Showing the latest 30 by default");
-  expect(document.querySelectorAll(".alert-row")).toHaveLength(30);
+  fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+  await screen.findByText("Episode 2-0");
+  expect(fetch).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2, pageSize: 50 }));
+  fireEvent.click(screen.getByRole("button", { name: "Previous page" }));
+  await screen.findByText("Episode 1-0");
+  expect(document.querySelectorAll(".alert-row")).toHaveLength(50);
 });
 
 it("retains pending data and reports a failed confirmation without claiming success", async () => {

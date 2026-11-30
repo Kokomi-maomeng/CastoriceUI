@@ -3,18 +3,19 @@ import type { BootstrapState, SessionState } from "../../lib/types";
 import { initializeAdministrator, login } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import { DEFAULT_PANEL_TITLE } from "../../lib/panel-brand";
+import { PROJECT_URL } from "../../lib/project";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
 import { LanguageSelect } from "../ui/LanguageSelect";
 import { PanelMark } from "../ui/PanelMark";
-import { useLoginBackground } from "./useLoginBackground";
+import { useLoginBackground, type LoginBackground } from "./useLoginBackground";
 import { LiquidGlass } from "./LiquidGlass";
 import { useGlassLight } from "./useGlassLight";
 
 export function AuthPage({ bootstrap, onAuthenticated, background: documentBackground, finishing = false, onSignInStart, panelIconSrc = "", onPanelIconError }: {
   bootstrap: BootstrapState;
   onAuthenticated: (session: SessionState) => void;
-  background?: string;
+  background?: LoginBackground;
   finishing?: boolean;
   onSignInStart?: () => void;
   panelIconSrc?: string;
@@ -28,7 +29,7 @@ export function AuthPage({ bootstrap, onAuthenticated, background: documentBackg
   const [errorCode, setErrorCode] = useState("");
   const initialize = bootstrap.setupRequired;
   const ownBackground = useLoginBackground(documentBackground === undefined ? bootstrap.appearance : { type: "default", url: "", fit: "cover" });
-  const background = documentBackground ?? ownBackground;
+  const { source: background, loading } = documentBackground ?? ownBackground;
   const [glassTone, setGlassTone] = useState<"light" | "dark">("dark");
   const custom = bootstrap.appearance.type !== "default";
   const glass = custom && bootstrap.appearance.glassEnabled === true ? bootstrap.appearance.glass ?? "default" : "solid";
@@ -38,6 +39,7 @@ export function AuthPage({ bootstrap, onAuthenticated, background: documentBackg
   // Cached document images remain visible on the first logout paint. A first
   // download reveals the photo and its measured glass image in one transition.
   const ready = !!background && (background === initialBackground || glass === "solid" || background === opticalBackground);
+  const backgroundLoading = custom && (loading || (!!background && !ready));
   const style = background ? { backgroundImage: `url("${background}")`, backgroundSize: bootstrap.appearance.fit, backgroundRepeat: "no-repeat" } : undefined;
 
   const messages: Record<string, string> = {
@@ -84,11 +86,16 @@ export function AuthPage({ bootstrap, onAuthenticated, background: documentBackg
 
   return <main className={`auth-page ${custom ? "auth-page--custom" : ""}`} data-background-state={ready ? "ready" : "pending"} style={style}>
     {custom ? <div className="auth-background-placeholder" aria-hidden="true" /> : null}
+    {backgroundLoading ? <div className="auth-background-loading" role="status" aria-label={t("正在加载登录背景", "Loading sign-in background")}>
+      <span className="page-loading__indicator" aria-hidden="true" />
+    </div> : null}
     <section ref={card} className="auth-card" data-glass={glass} data-glass-tone={glassTone} aria-labelledby="auth-title">
       {glass !== "solid" ? <LiquidGlass background={background} fit={bootstrap.appearance.fit} preset={glass} onTone={setGlassTone} onReady={setOpticalBackground} /> : null}
       <div className="auth-brand"><PanelMark size={28} src={panelIconSrc} onError={onPanelIconError} /><div><strong>{bootstrap.panelTitle || DEFAULT_PANEL_TITLE}</strong><span>{t("VPS 控制台", "VPS Console")}</span></div></div>
       <div className="auth-heading"><span className="auth-heading__icon"><Icon name={initialize ? "rocket_launch" : "shield_person"} filled /></span><div><p>{initialize ? t("安全初始化", "Secure setup") : t("管理员登录", "Administrator sign in")}</p><h1 id="auth-title">{initialize ? t("创建第一个管理员", "Create the first administrator") : t("欢迎回来", "Welcome back")}</h1>{initialize ? <span>{t("验证服务器的一次性引导码后创建本地账号。", "Verify the server's one-time bootstrap token to create a local account.")}</span> : null}</div></div>
-      {initialize && !bootstrap.bootstrapAvailable ? <div className="auth-warning" role="alert"><Icon name="warning" /><span>{t("服务器缺少一次性引导码。请先在服务器执行部署文档中的生成命令。", "The server is missing a bootstrap token. Run the generation command in the deployment guide first.")}</span></div> : null}
+      {initialize && !bootstrap.bootstrapAvailable ? <div className="auth-warning" role="alert"><Icon name="warning" size={20} /><span>{t("服务器缺少一次性引导码。请在服务器生成后刷新本页。", "The server is missing a bootstrap token. Generate it on the server and refresh this page.")}{" "}
+        <a className="documentation-link" href={`${PROJECT_URL}/blob/main/docs/DEPLOYMENT.md#6-bootstrap-and-complete-first-use`} target="_blank" rel="noreferrer">{t("如何生成引导码", "How to generate a bootstrap token")}</a>
+      </span></div> : null}
       <form onSubmit={(event) => void submit(event)} noValidate>
         {initialize ? <label className="field"><span>{t("一次性引导码", "One-time bootstrap token")}</span><div className="auth-input"><Icon name="key" size={20} /><input name="bootstrapToken" aria-label={t("一次性引导码", "One-time bootstrap token")} type="password" required autoComplete="one-time-code" value={bootstrapToken} onChange={(event) => { setBootstrapToken(event.target.value); setErrorCode(""); }} /></div><small className="field-hint">{t("从服务器的受保护文件读取引导码。创建管理员后即失效。", "Read the token from the protected file on the server. It expires when the administrator is created.")}</small></label> : null}
         <label className="field"><span>{t("用户名", "Username")}</span><div className="auth-input"><Icon name="person" size={20} /><input name="username" aria-label={t("用户名", "Username")} required minLength={3} maxLength={64} autoComplete="username" value={username} onChange={(event) => { setUsername(event.target.value); setErrorCode(""); }} /></div></label>

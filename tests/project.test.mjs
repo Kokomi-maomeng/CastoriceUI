@@ -271,7 +271,7 @@ test("v3.1 quota schedules, stable live layouts, and requested removals stay wir
   assert.doesNotMatch(`${network}\n${overview}\n${dashboard}`, /探测说明|最近缓存探测|5 minutes old|最多缓存 5 分钟|cached for five minutes/);
   assert.doesNotMatch(services, /"id": "updates"/);
   assert.doesNotMatch(audit, /审计保留策略|Audit retention/);
-  assert.match(styles, /\.toast \{ z-index: 240; \}/);
+  assert.match(styles, /\.toast \{ z-index: 240; pointer-events: none; \}/);
   assert.match(security, /fetch_https_image_api/);
   assert.doesNotMatch(dashboard, /def network\(self\)/);
 });
@@ -305,8 +305,9 @@ test("v3.1 detail interactions avoid native or stale UI artifacts", async () => 
   assert.doesNotMatch(app, /onDismiss=\{\(\) => setToast\(null\)\}/);
   assert.match(app, /snapshot-date/);
   assert.match(audit, /fetchAudits/);
-  assert.match(audit, /pageSize: 50/);
-  assert.match(audit, /RecordPagination/);
+  assert.match(audit, /pageSize: RECORD_PAGE_SIZE/);
+  assert.match(await read("lib/record-history.ts"), /RECORD_PAGE_SIZE = 50/);
+  assert.match(audit, /RecordPager/);
   assert.match(await read("components/ui/RecordHistory.tsx"), /pageItems/);
   assert.match(traffic, /chart-inspector/);
   assert.doesNotMatch(`${traffic}\n${distribution}`, /<title>/);

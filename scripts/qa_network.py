@@ -73,7 +73,7 @@ def network_product(page, context, dashboard, storage, origin, headers, refresh,
             editor = page.get_by_role('dialog', name='Customize network probes' if language == 'en' else '自定义网络探测', exact=True)
             assert page.locator('.network-alerts-card [role=listitem]').count() == 5
             assert page.locator('.network-alerts-card__rules').count() == 0
-            expect(page.locator('.network-alerts-card .md-chip--info')).to_have_text('25 reminders' if language == 'en' else '25 项提醒')
+            expect(page.locator('.network-alerts-card .md-chip--info')).to_have_text('25 pending' if language == 'en' else '25 项待处理')
             assert page.locator('.network-alerts-card time').count() >= 5
             for motion in ('reduce', 'no-preference'):
                 page.emulate_media(reduced_motion=motion)
@@ -117,11 +117,11 @@ def network_product(page, context, dashboard, storage, origin, headers, refresh,
     page.locator('.alert-row').first.get_by_role('button', name='Acknowledge' if language == 'en' else '确认', exact=True).click()
     page.wait_for_function('document.querySelectorAll(".alert-row").length===24')
     open_page(page, 'network', 'Network quality' if language == 'en' else '网络质量')
-    expect(card.locator('.md-chip--info')).to_have_text('24 reminders' if language == 'en' else '24 项提醒')
-    empty = card.get_by_text('所有问题已确认，更多前往告警中心查看', exact=True)
+    expect(card.locator('.md-chip--info')).to_have_text('24 pending' if language == 'en' else '24 项待处理')
+    empty = card.get_by_text('当前无待处理网络告警', exact=True)
     def confirm_network():
         with page.expect_response(lambda response: response.url.endswith('/api/v2/network/alerts/ack-all')) as ack:
-            card.get_by_role('button', name='全部确认', exact=True).click()
+            card.get_by_role('button', name='确认网络告警', exact=True).click()
         assert ack.value.ok
         expect(empty).to_be_visible()
     collapse = frames(card.locator('.record-transition'), confirm_network, False)

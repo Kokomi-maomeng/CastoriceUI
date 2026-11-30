@@ -16,6 +16,7 @@ ACTIONS_EN = {
     "完成初始化向导": "Completed initialization",
     "确认告警": "Acknowledged alert",
     "确认全部告警": "Acknowledged all alerts",
+    "确认筛选告警": "Acknowledged filtered alerts",
     "确认网络告警": "Acknowledged network alerts",
     "清理旧版接入密钥": "Removed legacy integration secret",
     "清理无效身份映射": "Removed invalid identity mappings",
