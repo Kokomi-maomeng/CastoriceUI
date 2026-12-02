@@ -1,8 +1,8 @@
 # CastoriceUI deployment and recovery
 
-Supported server baseline: Debian 12/13, Python 3.11+, Nginx with TLS, systemd, `iproute2`, `iputils-ping`, and safe YAML parsing. Frontend builds need Node `^20.19.0 || ^22.12.0 || >=24.0.0` (tested LTS: 24.22.1); installed release packages do not need Node. This is a single-host panel; it does not install proxy cores or provision proxy accounts.
+The supported server baseline is Debian 12 or 13 on amd64 with Python 3.11+, Nginx with TLS, systemd, `iproute2`, `iputils-ping`, and safe YAML parsing. Frontend builds need Node `^20.19.0 || ^22.12.0 || >=24.0.0` (tested LTS: 24.22.1). Installed release packages run without Node. Proxy cores and accounts are managed separately from this single-host panel.
 
-服务器基线为 Debian 12/13、Python 3.11+、Nginx/TLS、systemd、`iproute2`、`iputils-ping` 和安全 YAML 解析器。发布包在服务器运行时不需要 Node。面板向导只配置和核验已存在的数据源，不安装代理核心、不生成上游密钥、不创建代理账号。
+服务器基线为 amd64 架构的 Debian 12 或 13，使用 Python 3.11+、Nginx/TLS、systemd、`iproute2`、`iputils-ping` 和安全 YAML 解析器。发布包在服务器运行时无需 Node。面板向导配置和核验已有数据源，代理核心、上游密钥和代理账号由管理员独立管理。
 
 ## Choose the route
 
