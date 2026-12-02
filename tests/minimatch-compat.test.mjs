@@ -16,5 +16,5 @@ test("patched glob matching preserves callable and named APIs used by the lint t
   assert.equal(new minimatch.Minimatch("**/*.tsx").match("components/pages/NetworkPage.tsx"), true);
   assert.deepEqual(minimatch.match(["a.ts", "b.js"], "*.ts"), ["a.ts"]);
   const core = require("minimatch/package.json");
-  assert.equal(core.version, "11.0.1");
+  assert.equal(core.version, "11.0.8");
 });
