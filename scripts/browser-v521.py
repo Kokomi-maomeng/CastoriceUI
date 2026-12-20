@@ -117,6 +117,7 @@ def main():
                                     for section in ['overview','traffic']:
                                         page.goto(origin+'/#/'+section,wait_until='domcontentloaded')
                                         page.locator('.traffic-hero' if section == 'overview' else '.traffic-analysis').wait_for()
+                                        settled(page)
                                         geometry=[]
                                         for label in ['24h','1h','6h','3d','7d']:
                                             page.locator('.traffic-range-control').get_by_role('button',name=label,exact=True).click()
@@ -137,6 +138,9 @@ def main():
                                     page.on('pageerror',lambda error: errors.append(str(error)))
                                     page.goto(origin+'/#/overview',wait_until='domcontentloaded')
                                     page.locator('.traffic-hero').wait_for()
+                                    # A visible card can precede WebKit's first stable layout.
+                                    # Take the baseline after the same readiness check as the interaction.
+                                    settled(page)
                                     if count: check_chart(page,{'engine':engine,'count':count})
                                     else: page.locator('.chart-empty').wait_for()
                                     page.close()
