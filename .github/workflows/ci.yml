@@ -34,7 +34,8 @@ jobs:
         with:
           node-version: "^24.24.0"
       - run: npm run scan:sensitive
-      - run: python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
       - run: python3 -m pip install -r server/requirements.txt 'playwright==1.66.1'
       - id: plan
         env:
@@ -63,7 +64,8 @@ jobs:
       - name: Inspect source and full Git metadata before dependency installation
         run: npm run scan:sensitive
       - run: npm ci
-      - run: python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
       - run: python3 -m pip install -r server/requirements.txt
       - run: npm run check
 
@@ -187,7 +189,8 @@ jobs:
           name: ci-plan
           path: outputs/ci
       - run: npm ci
-      - run: python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
       - run: python3 -m pip install -r server/requirements.txt 'playwright==1.66.1'
       - run: npm run release:package
       - name: Install independent VM runtime
