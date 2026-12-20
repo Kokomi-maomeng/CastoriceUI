@@ -1,7 +1,18 @@
 """Shared browser readiness and native animation sampling; no application mocks."""
+from contextlib import contextmanager
 import os
+from pathlib import Path
 import sys
+import tempfile
 from urllib.parse import urlsplit
+
+
+@contextmanager
+def isolated_vite_cache():
+    """Keep each parallel QA server's dependency cache and Vite locks private."""
+    modules = Path(__file__).resolve().parents[1] / "node_modules"
+    with tempfile.TemporaryDirectory(dir=modules, prefix=".vite-qa-") as cache:
+        yield {"CASTORICEUI_QA_CACHE_NAME": Path(cache).name}
 
 
 class PageErrorMonitor:

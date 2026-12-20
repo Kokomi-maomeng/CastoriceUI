@@ -15,7 +15,7 @@ import time
 import urllib.request
 from unittest.mock import patch
 from playwright.sync_api import expect, sync_playwright
-from qa_browser import settled, open_page, frames
+from qa_browser import isolated_vite_cache, settled, open_page, frames
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'server'))
@@ -29,7 +29,7 @@ PROTOCOLS=('Hysteria2','AnyTLS','VLESS','VLESS · XTLS Vision','VLESS · Reality
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix='castorice-v57-') as temporary,contextlib.ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix='castorice-v57-') as temporary, isolated_vite_cache() as cache, contextlib.ExitStack() as stack:
         folder=Path(temporary)
         config=AppConfig(database_path=str(folder/'state.db'),listen_port=0)
         config.node_name='Synthetic QA'
@@ -64,7 +64,7 @@ def main():
         stack.callback(server.server_close);stack.callback(server.shutdown)
         with socket.socket() as available:available.bind(('127.0.0.1',0));port=available.getsockname()[1]
         output=stack.enter_context((folder/'vite.log').open('w'))
-        dev=subprocess.Popen([shutil.which('node'),str(ROOT/'node_modules/vite/bin/vite.js'),'--port',str(port),'--strictPort'],cwd=ROOT,env={**os.environ,'CASTORICEUI_DEV_API_TARGET':f'http://127.0.0.1:{server.server_port}'},stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+        dev=subprocess.Popen([shutil.which('node'),str(ROOT/'node_modules/vite/bin/vite.js'),'--port',str(port),'--strictPort'],cwd=ROOT,env={**os.environ, **cache, 'CASTORICEUI_DEV_API_TARGET':f'http://127.0.0.1:{server.server_port}'},stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
         stack.callback(dev.wait,timeout=10);stack.callback(dev.terminate)
         origin=f'https://127.0.0.1:{port}'
         for _ in range(100):

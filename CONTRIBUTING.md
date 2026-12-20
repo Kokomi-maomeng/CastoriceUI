@@ -16,7 +16,9 @@ Thank you for helping improve CastoriceUI.
 
 ## Quality expectations
 
-Install the release browser test runtime with `python -m pip install playwright==1.58.0` and `python -m playwright install chromium firefox webkit`. With Vite running, execute `python scripts/run-browser-suite.py chromium layout` and `python scripts/run-browser-suite.py chromium behavior`. Run `python scripts/browser-first-run.py chromium` to exercise the real HTTP API, bootstrap token and SQLite using temporary synthetic state. Browser scripts use loopback ports and never require production credentials. The browser fixtures are suitable for repeatable screenshots. For design reviews, begin with 390×844 and 1440×1000 and check 320 px for overflow.
+Use a supported Node release from `package.json` and update pip to 26.2 or later in the project virtual environment. The development and preview servers reject network-wide host overrides. Keep port forwards bound to loopback.
+
+Install the release browser test runtime with `python -m pip install playwright==1.66.1` and `python -m playwright install chromium firefox webkit`. With Vite running, execute `python scripts/run-browser-suite.py chromium layout` and `python scripts/run-browser-suite.py chromium behavior`. Run `python scripts/browser-first-run.py chromium` to exercise the real HTTP API, bootstrap token and SQLite using temporary synthetic state. Browser scripts use loopback ports and never require production credentials. The browser fixtures are suitable for repeatable screenshots. For design reviews, begin with 390×844 and 1440×1000 and check 320 px for overflow.
 
 The health endpoint returns `status`, `version`, `setupRequired`, and `scope`. Compare `version` with the installed release's `VERSION` file. The unauthenticated dashboard returns 401. Open [the API contract](docs/INTEGRATION.md) before changing a fixture or response. Use `npm run test:runtime -- --maxWorkers=1` to diagnose Windows timeouts with the same assertions and record worker count and Node version with the test result.
 

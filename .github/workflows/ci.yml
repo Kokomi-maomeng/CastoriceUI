@@ -30,11 +30,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.24.0"
       - run: npm run scan:sensitive
-      - run: python3 -m pip install -r server/requirements.txt 'playwright==1.58.0'
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+      - run: python3 -m pip install -r server/requirements.txt 'playwright==1.66.1'
       - id: plan
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -55,13 +57,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.24.0"
           cache: npm
       - name: Inspect source and full Git metadata before dependency installation
         run: npm run scan:sensitive
       - run: npm ci
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
       - run: python3 -m pip install -r server/requirements.txt
       - run: npm run check
 
@@ -103,7 +107,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.browser == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -111,9 +115,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.24.0"
           cache: npm
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -122,7 +126,8 @@ jobs:
       - run: npm ci
       - name: Install pinned browser runtime
         run: |
-          python3 -m pip install -r server/requirements.txt 'playwright==1.58.0'
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+          python3 -m pip install -r server/requirements.txt 'playwright==1.66.1'
           python3 -m playwright install --with-deps '${{ matrix.engine }}'
       - name: Run relevant suite first, then remaining regressions once
         env:
@@ -175,16 +180,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: "^24.24.0"
           cache: npm
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ci-plan
           path: outputs/ci
       - run: npm ci
-      - run: python3 -m pip install -r server/requirements.txt 'playwright==1.58.0'
+      - run: |
+          python3 -m pip install --only-binary=:all: 'pip==26.3.1'
+      - run: python3 -m pip install -r server/requirements.txt 'playwright==1.66.1'
       - run: npm run release:package
       - name: Install independent VM runtime
         run: sudo apt-get update && sudo apt-get install -y qemu-system-x86 qemu-utils cloud-image-utils

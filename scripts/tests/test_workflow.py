@@ -8,6 +8,8 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
 import ci
@@ -15,6 +17,24 @@ import ci
 spec = importlib.util.spec_from_file_location("suite_runner", SCRIPTS / "run-browser-suite.py")
 runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
+
+
+class WorkflowDefinitionTests(unittest.TestCase):
+    def test_workflow_yaml_and_commands(self):
+        directory = SCRIPTS.parent / ".github" / "workflows"
+        for filename in ("ci.yml", "codeql.yml"):
+            with self.subTest(filename=filename):
+                # BaseLoader keeps the Actions trigger key "on" as a string.
+                data = yaml.load((directory / filename).read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+                self.assertIn("pull_request", data["on"])
+                self.assertIn("main", data["on"]["push"]["branches"])
+                self.assertTrue(data["jobs"])
+                for job in data["jobs"].values():
+                    for step in job["steps"]:
+                        self.assertNotEqual("uses" in step, "run" in step)
+                        if "run" in step:
+                            self.assertIsInstance(step["run"], str)
+                            self.assertTrue(step["run"].strip())
 
 
 class EvidenceTests(unittest.TestCase):

@@ -12,7 +12,7 @@ import tempfile
 import time
 import urllib.request
 from playwright.sync_api import sync_playwright
-from qa_browser import settled
+from qa_browser import isolated_vite_cache, settled
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -81,9 +81,9 @@ def main():
     with socket.socket() as available:
         available.bind(('127.0.0.1',0));port=available.getsockname()[1]
     origin=shared_origin or f'https://127.0.0.1:{port}'
-    with tempfile.TemporaryDirectory(prefix='castorice-chart-') as folder:
+    with tempfile.TemporaryDirectory(prefix='castorice-chart-') as folder, isolated_vite_cache() as cache:
         with (Path(folder)/'vite.log').open('w') as output:
-            dev=None if shared_origin else subprocess.Popen([shutil.which('node'),str(ROOT/'node_modules/vite/bin/vite.js'),'--port',str(port),'--strictPort'],cwd=ROOT,stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
+            dev=None if shared_origin else subprocess.Popen([shutil.which('node'),str(ROOT/'node_modules/vite/bin/vite.js'),'--port',str(port),'--strictPort'],cwd=ROOT,env={**os.environ, **cache},stdout=output,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
             try:
                 for _ in range(100):
                     try: urllib.request.urlopen(origin,context=ssl._create_unverified_context(),timeout=1).close();break
@@ -117,6 +117,7 @@ def main():
                                     for section in ['overview','traffic']:
                                         page.goto(origin+'/#/'+section,wait_until='domcontentloaded')
                                         page.locator('.traffic-hero' if section == 'overview' else '.traffic-analysis').wait_for()
+                                        settled(page)
                                         geometry=[]
                                         for label in ['24h','1h','6h','3d','7d']:
                                             page.locator('.traffic-range-control').get_by_role('button',name=label,exact=True).click()
@@ -137,6 +138,9 @@ def main():
                                     page.on('pageerror',lambda error: errors.append(str(error)))
                                     page.goto(origin+'/#/overview',wait_until='domcontentloaded')
                                     page.locator('.traffic-hero').wait_for()
+                                    # A visible card can precede WebKit's first stable layout.
+                                    # Take the baseline after the same readiness check as the interaction.
+                                    settled(page)
                                     if count: check_chart(page,{'engine':engine,'count':count})
                                     else: page.locator('.chart-empty').wait_for()
                                     page.close()

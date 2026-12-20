@@ -18,6 +18,7 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from . import __version__
 from .bounded_json import loads as load_json
+from .http_framing import content_length
 
 
 _HOST_LABEL = re.compile(r"^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$")
@@ -427,6 +428,10 @@ def _public_https_get_before(value: str, headers: dict[str, str], max_bytes: int
         try:
             connection.request("GET", target, headers=headers)
             response = connection.getresponse()
+            try:
+                declared = content_length(response.headers, response=True)
+            except ValueError as error:
+                raise http.client.HTTPException("Invalid upstream message framing") from error
             # Redirect/JSON envelopes are small; do not read 30 MB at every
             # hop before discovering that this was not the final image.
             image_envelope = headers.get("Accept", "").startswith("image/") and (not 200 <= response.status < 300 or response.headers.get_content_type() == "application/json")
@@ -445,6 +450,8 @@ def _public_https_get_before(value: str, headers: dict[str, str], max_bytes: int
                     break
                 chunks.append(chunk)
                 total += len(chunk)
+            if declared is not None and total <= response_limit and total != declared:
+                raise http.client.HTTPException("Incomplete upstream response")
             return response.status, response.headers, b"".join(chunks)
         except (TimeoutError, OSError, ssl.SSLError, http.client.HTTPException) as error:
             last_error = error

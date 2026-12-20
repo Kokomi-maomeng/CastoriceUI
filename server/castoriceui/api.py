@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .config import AppConfig
+from .http_framing import content_length
 from .dashboard import DashboardService, VISIBLE_PANEL_ORDER, ordered_visible_panels
 from .security import PublicFetchBusy, list_background_images, normalize_https_image_url, safe_background_image
 from .background_image import inspect_background_image
@@ -189,12 +190,7 @@ class ApiHandler(BaseHTTPRequestHandler):
             self.close_connection = True
 
     def read_json(self) -> dict[str, Any]:
-        try:
-            length = int(self.headers.get("Content-Length", "0"))
-        except ValueError as error:
-            raise ValueError("Invalid Content-Length") from error
-        if length < 0:
-            raise ValueError("Invalid Content-Length")
+        length = content_length(self.headers, response=False) or 0
         if length == 0:
             return {}
         if length > 65_536:
