@@ -4,6 +4,7 @@ from .bounded_json import loads as load_json
 from .dns_wire import verified_a_response
 
 import json
+import http.client
 import ipaddress
 import math
 import os
@@ -26,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import AppConfig
+from .http_framing import content_length
 from .network_limits import MAX_NETWORK_TARGETS
 from .monitoring import event
 from .storage import Storage
@@ -310,14 +312,16 @@ def http_json(url: str, secret: str = "", bearer: bool = False, timeout: float =
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
         deadline = time.monotonic() + timeout
         with opener.open(request, timeout=timeout) as response:
-            declared = response.headers.get("Content-Length")
-            if declared and int(declared) > max_bytes:
+            declared = content_length(response.headers, response=True)
+            if declared is not None and declared > max_bytes:
                 raise ValueError("Integration response exceeds the size limit")
             body = _read_response_before(response, max_bytes, deadline)
+            if declared is not None and len(body) != declared:
+                raise ValueError("Incomplete integration response")
             if len(body) > max_bytes:
                 raise ValueError("Integration response exceeds the size limit")
             return load_json(body, max_items=150_000)
-    except (OSError, ValueError, TypeError, urllib.error.URLError) as error:
+    except (OSError, ValueError, TypeError, urllib.error.URLError, http.client.HTTPException) as error:
         if strict:
             raise ValueError("Integration endpoint validation failed") from error
         return None

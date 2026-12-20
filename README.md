@@ -1,6 +1,6 @@
 # CastoriceUI
 
-![Version](https://img.shields.io/badge/version-6.6.5-6750A4)
+![Version](https://img.shields.io/badge/version-6.6.6-6750A4)
 ![License](https://img.shields.io/badge/license-MIT-42664F)
 ![Debian](https://img.shields.io/badge/Debian-12%20%2F%2013-A81D33)
 
@@ -39,7 +39,7 @@ CastoriceUI 是面向 Linux VPS 的 Material Design 3 运维面板，可在同�
 
 ## 本地开发
 
-需要 Python 3.11+，以及 Node.js `^20.19.0 || ^22.12.0 || >=24.0.0`。
+需要 Python 3.11+，以及 Node.js `^22.24.0 || ^24.24.0 || ^26.15.1`。
 
 ```bash
 git clone https://github.com/Kokomi-maomeng/CastoriceUI.git
@@ -47,6 +47,7 @@ cd CastoriceUI
 npm ci
 npm run doctor
 python3 -m venv ../.castoriceui-venv
+node scripts/python-run.mjs -m pip install --upgrade "pip>=26.2"
 node scripts/python-run.mjs -m pip install -r server/requirements.txt
 npm run check
 npm run dev
@@ -56,7 +57,7 @@ Debian 源码环境先安装 `python3-venv`。Windows PowerShell 用 `python -m 
 
 ## 文档
 
-- [v6.6.5 发行说明](docs/RELEASE_NOTES_v6.6.5.md)
+- [v6.6.6 发行说明](docs/RELEASE_NOTES_v6.6.6.md)
 - [部署与回退](docs/DEPLOYMENT.md) · [API 与数据源](docs/INTEGRATION.md) · [监控指标](docs/MONITORING.md)
 - [登录背景与液态玻璃](docs/V5.3_BACKGROUND.md) · [浏览器支持](docs/BROWSER_SUPPORT.md)
 - [贡献指南](CONTRIBUTING.md) · [安全策略](SECURITY.md) · [MIT 许可证](LICENSE)

@@ -52,6 +52,10 @@ Authenticated administrators see real configured account names, account email fi
 
 ## Deployment requirements
 
+The backend rejects duplicate or invalid body lengths and conflicting HTTP transfer framing for JSON requests, public HTTPS downloads and management API responses. Reverse proxies must buffer JSON request bodies and forward a single valid length. Chunked upstream responses are decoded by the HTTP client.
+
+Apply distribution security updates for the kernel, Python, TLS libraries, CA trust store and Nginx separately. Check the running versions after maintenance. When a library has been replaced, existing processes can retain the old mapping until restarted. Schedule proxy and host maintenance independently from panel upgrades.
+
 - Use the supplied TLS Nginx and hardened systemd examples.
 - Keep prior releases and verified config/database backups before upgrades.
 - Validate unit/Nginx configuration, loopback health, unauthenticated dashboard rejection, application login, CSRF mutation rejection, logout invalidation, protocol probes, and restart recovery.

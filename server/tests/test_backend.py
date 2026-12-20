@@ -713,7 +713,8 @@ class BackendTests(unittest.TestCase):
     def test_public_https_fetch_pins_the_validated_address(self) -> None:
         response = MagicMock()
         response.status = 200
-        response.headers = MagicMock()
+        response.headers = http.client.HTTPMessage()
+        response.headers["Content-Length"] = "2"
         response.read1.side_effect = [b"ok", b""]
         connection = MagicMock()
         connection.getresponse.return_value = response
