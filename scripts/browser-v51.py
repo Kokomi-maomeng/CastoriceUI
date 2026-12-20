@@ -14,7 +14,7 @@ import urllib.request
 import ssl
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
-from qa_browser import settled, open_page
+from qa_browser import isolated_vite_cache, settled, open_page
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'server'))
@@ -26,7 +26,7 @@ from castoriceui.storage import Storage
 
 def main():
     engines = sys.argv[1:] or ['chromium', 'firefox', 'webkit']
-    with tempfile.TemporaryDirectory(prefix='castorice-v51-browser-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='castorice-v51-browser-') as temporary, isolated_vite_cache() as cache:
         folder = Path(temporary)
         config_file = folder / 'config.json'
         url = 'https://publisher.example.com/sub/synthetic-browser-only'
@@ -57,7 +57,7 @@ def main():
             thread = threading.Thread(target=backend.serve_forever, daemon=True); thread.start()
             with socket.socket() as available:
                 available.bind(('127.0.0.1', 0)); port = available.getsockname()[1]
-            env = {**os.environ, 'CASTORICEUI_DEV_API_TARGET': f'http://127.0.0.1:{backend.server_port}'}
+            env = {**os.environ, **cache, 'CASTORICEUI_DEV_API_TARGET': f'http://127.0.0.1:{backend.server_port}'}
             with (folder / 'vite.log').open('w') as output:
                 dev = subprocess.Popen([shutil.which('node'), str(ROOT / 'node_modules/vite/bin/vite.js'), '--port', str(port), '--strictPort'], cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
                 try:

@@ -15,7 +15,7 @@ import time
 import urllib.request
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright
-from qa_browser import PageErrorMonitor, open_page, settled
+from qa_browser import isolated_vite_cache, PageErrorMonitor, open_page, settled
 from qa_network import network_product
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,7 +28,7 @@ from castoriceui.storage import Storage
 
 def main():
     reports = []
-    with tempfile.TemporaryDirectory(prefix='castorice-v56-') as temporary, contextlib.ExitStack() as stack:
+    with tempfile.TemporaryDirectory(prefix='castorice-v56-') as temporary, isolated_vite_cache() as cache, contextlib.ExitStack() as stack:
         folder = Path(temporary)
         config_path = folder / 'config.json'
         config_path.write_text(json.dumps({'database_path': str(folder / 'state.db'), 'bootstrap_token_path': str(folder / 'bootstrap')}))
@@ -61,7 +61,7 @@ def main():
         stack.callback(backend.server_close); stack.callback(backend.shutdown)
         with socket.socket() as available:
             available.bind(('127.0.0.1', 0)); port = available.getsockname()[1]
-        env = {**os.environ, 'CASTORICEUI_DEV_API_TARGET': f'http://127.0.0.1:{backend.server_port}'}
+        env = {**os.environ, **cache, 'CASTORICEUI_DEV_API_TARGET': f'http://127.0.0.1:{backend.server_port}'}
         output = stack.enter_context((folder / 'vite.log').open('w'))
         dev = subprocess.Popen([shutil.which('node'), str(ROOT / 'node_modules/vite/bin/vite.js'), '--port', str(port), '--strictPort'], cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
         stack.callback(dev.wait, timeout=10); stack.callback(dev.terminate)

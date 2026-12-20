@@ -2,6 +2,11 @@ import { defineConfig } from "vite";
 import basicSsl from "@vitejs/plugin-basic-ssl";
 import react from "@vitejs/plugin-react";
 
+const qaCache = process.env.CASTORICEUI_QA_CACHE_NAME;
+if (qaCache && !/^\.vite-qa-[a-z0-9_-]+$/.test(qaCache)) {
+  throw new Error("Invalid QA cache directory name");
+}
+
 const apiTarget = process.env.CASTORICEUI_DEV_API_TARGET || "http://127.0.0.1:18080";
 const parsedTarget = new URL(apiTarget);
 const targetHostname = parsedTarget.hostname.replace(/^\[|\]$/g, "");
@@ -18,6 +23,7 @@ if (
 }
 
 export default defineConfig({
+  cacheDir: qaCache ? `node_modules/${qaCache}` : undefined,
   plugins: [
     {
       name: "loopback-only",
